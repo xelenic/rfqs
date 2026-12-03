@@ -3,6 +3,7 @@
 namespace App;
 
 use App\Models\Attendance;
+use App\Models\Rfq;
 use App\Models\RfqStep;
 use App\Models\Role;
 use App\Models\Setting;
@@ -451,6 +452,71 @@ class PerformanceReports
                 'completed' => $rows->flatMap(fn (array $row) => $row['ids']['completed'])->unique()->count(),
                 'average' => $durations->isEmpty() ? null : (int) round($durations->avg()),
                 'items' => $this->itemsOf($received, $items),
+            ],
+        ];
+    }
+
+    /**
+     * The Marketing report: for each of $people — Business Development —
+     * the RFQs they created from $from to $to ("Y-m-d", days in
+     * Setting::timezone()), and how those RFQs stand now: completed (closed,
+     * status Completed), still open (Pending or On Hold), cancelled — with
+     * the share completed, to two places (0 with none created) and their
+     * items. Since 2026-12-04, at the user's request. Someone deactivated who
+     * created nothing in the range is left out, unless $keepDeactivated. The
+     * total adds up the rows.
+     *
+     * @param  Collection<int, User>  $people
+     * @return array{rows: Collection<int, array<string, mixed>>, total: array<string, int|float>}
+     */
+    public function marketing(Collection $people, string $from, string $to, bool $keepDeactivated = false): array
+    {
+        $zone = Setting::timezone();
+        $start = CarbonImmutable::parse($from, $zone)->startOfDay()->setTimezone(config('app.timezone'));
+        $end = CarbonImmutable::parse($to, $zone)->endOfDay()->setTimezone(config('app.timezone'));
+
+        $created = DB::table('rfqs')
+            ->whereIn('created_by', $people->pluck('id')->all())
+            ->whereBetween('created_at', [$start, $end])
+            ->groupBy('created_by')
+            ->selectRaw('created_by, count(*) as total, coalesce(sum(number_of_items), 0) as items')
+            ->selectRaw('sum(case when status = ? then 1 else 0 end) as completed', ['Completed'])
+            ->selectRaw('sum(case when status = ? then 1 else 0 end) as cancelled', [Rfq::CANCELLED])
+            ->get()
+            ->keyBy('created_by');
+
+        $rate = fn (int $completed, int $total) => $total === 0 ? 0.0 : round($completed / $total * 100, 2);
+
+        $rows = $people->map(function (User $person) use ($created, $rate): array {
+            $figures = $created->get($person->id);
+            $total = (int) ($figures->total ?? 0);
+            $completed = (int) ($figures->completed ?? 0);
+            $cancelled = (int) ($figures->cancelled ?? 0);
+
+            return [
+                'user' => $person,
+                'total' => $total,
+                'completed' => $completed,
+                'open' => $total - $completed - $cancelled,
+                'cancelled' => $cancelled,
+                'rate' => $rate($completed, $total),
+                'items' => (int) ($figures->items ?? 0),
+            ];
+        })
+            ->reject(fn (array $row) => ! $keepDeactivated && $row['user']->isDeactivated() && $row['total'] === 0)
+            ->values();
+
+        $sum = fn (string $key) => (int) $rows->sum($key);
+
+        return [
+            'rows' => $rows,
+            'total' => [
+                'total' => $sum('total'),
+                'completed' => $sum('completed'),
+                'open' => $sum('open'),
+                'cancelled' => $sum('cancelled'),
+                'rate' => $rate($sum('completed'), $sum('total')),
+                'items' => $sum('items'),
             ],
         ];
     }

@@ -27,8 +27,8 @@ it('groups the workflow by role in the Admin sidebar', function () {
 
     // A node for each role, the "RFQ Management" parent they all hang from,
     // Human Resource after it, with HR Executive under it, then Reports with
-    // its three groups (Sourcing, Data Entry, RFQ tracking).
-    expect(substr_count($response->getContent(), 'sidebar-group-title'))->toBe(count(Rfq::WORKFLOW_ROLES) + 7);
+    // its four groups (Sourcing, Data Entry, Marketing, RFQ tracking).
+    expect(substr_count($response->getContent(), 'sidebar-group-title'))->toBe(count(Rfq::WORKFLOW_ROLES) + 8);
 
     foreach ([
         ['status' => 'Pending', 'view' => 'closing', 'role' => 'business-development'],

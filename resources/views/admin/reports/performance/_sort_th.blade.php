@@ -6,7 +6,7 @@
 --}}
 @php
     $isSorted = $sort === $key;
-    $startsDescending = in_array($key, ['rfqs', 'items'], true);
+    $startsDescending = in_array($key, ['rfqs', 'items', 'completed'], true);
     $nextDescending = $isSorted ? ! $descending : $startsDescending;
 @endphp
 <th class="{{ $class ?? '' }}" @isset($title) title="{{ $title }}" @endisset @if ($isSorted) aria-sort="{{ $descending ? 'descending' : 'ascending' }}" @endif>

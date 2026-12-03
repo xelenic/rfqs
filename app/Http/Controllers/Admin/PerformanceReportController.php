@@ -25,7 +25,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * completed, the average time to complete one, items) and the RFQ tracking
  * sheet, and the Sourcing Summary (one row a person, as the business's sheet
  * has it), and — since 2026-11-28 — Sourcing's monthly KPI report, which
- * downloads as an Excel workbook with live formulas. The person reports take
+ * downloads as an Excel workbook with live formulas, and — since 2026-12-04
+ * — the Marketing report: the RFQs each Business Development person
+ * created, and how many are completed. The person reports take
  * one person, several or everyone, and a day range or a month; each has its
  * totals at the bottom and sorts by name, date, RFQ count or item count. The
  * figures come from App\PerformanceReports.
@@ -302,6 +304,49 @@ class PerformanceReportController extends Controller
     }
 
     /**
+     * The Marketing report (App\PerformanceReports::marketing()): for each
+     * person in Business Development picked, the RFQs they created in the
+     * range — this month so far by default, any length — and how many of
+     * those are completed, still open or cancelled.
+     */
+    public function marketing(Request $request): View
+    {
+        $this->authorizeReports($request);
+
+        $everyone = PerformanceReports::people('Business Development');
+        [$from, $to] = $this->dayRange($request, capped: false, defaultFrom: CarbonImmutable::parse(Setting::today())->startOfMonth()->toDateString());
+        $people = $this->chosen($request, $everyone);
+        [$sort, $descending] = $this->sorting($request, ['name' => 'Name', 'rfqs' => 'RFQ count', 'completed' => 'Completed'], 'name');
+        $report = (new PerformanceReports)->marketing($people, $from, $to, keepDeactivated: $people->count() < $everyone->count());
+
+        // By name; or by a count, people with the same count by name.
+        $rows = $report['rows']->sort(function (array $one, array $other) use ($sort, $descending): int {
+            $byName = strcasecmp($one['user']->name, $other['user']->name);
+            $byCount = match ($sort) {
+                'rfqs' => $one['total'] <=> $other['total'],
+                'completed' => $one['completed'] <=> $other['completed'],
+                default => 0,
+            };
+
+            if ($sort === 'name') {
+                return $descending ? -$byName : $byName;
+            }
+
+            return ($descending ? -$byCount : $byCount) ?: $byName;
+        })->values();
+
+        return view('admin.reports.performance.marketing', [
+            'report' => ['rows' => $rows] + $report,
+            'everyone' => $everyone,
+            'chosen' => $people->pluck('id')->all(),
+            'from' => $from,
+            'to' => $to,
+            'sort' => $sort,
+            'descending' => $descending,
+        ]);
+    }
+
+    /**
      * The RFQ tracking sheet: every RFQ, by when it came in, with who in
      * Sourcing finalized it and whether it's open or closed — filtered by
      * date, RFQ number, WC number, priority, Sourcing member, status, and
@@ -390,23 +435,23 @@ class PerformanceReportController extends Controller
     }
 
     /**
-     * The days a daily report covers: from and to ("Y-m-d") as asked, today
-     * by default, to no later than today — and, if more than
-     * PerformanceReports::MAX_DAYS were asked for, the last that many, with
-     * whether it was cut short.
+     * The days a report covers: from and to ("Y-m-d") as asked — from today,
+     * or $defaultFrom, to today by default — to no later than today; and, if
+     * $capped and more than PerformanceReports::MAX_DAYS were asked for, the
+     * last that many, with whether it was cut short.
      *
      * @return array{0: string, 1: string, 2: bool}
      */
-    private function dayRange(Request $request): array
+    private function dayRange(Request $request, bool $capped = true, ?string $defaultFrom = null): array
     {
         $today = Setting::today();
         $isDate = fn (mixed $value) => is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1;
 
         $to = $isDate($request->query('to')) ? min($request->query('to'), $today) : $today;
-        $from = $isDate($request->query('from')) ? min($request->query('from'), $to) : $to;
+        $from = $isDate($request->query('from')) ? min($request->query('from'), $to) : min($defaultFrom ?? $to, $to);
         $earliest = CarbonImmutable::parse($to)->subDays(PerformanceReports::MAX_DAYS - 1)->toDateString();
 
-        return $from < $earliest ? [$earliest, $to, true] : [$from, $to, false];
+        return $capped && $from < $earliest ? [$earliest, $to, true] : [$from, $to, false];
     }
 
     /**

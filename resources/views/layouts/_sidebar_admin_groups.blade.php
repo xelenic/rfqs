@@ -144,6 +144,12 @@
                 ],
             ],
             [
+                'role' => 'Marketing Reports', 'badge' => [],
+                'links' => [
+                    ['label' => 'Marketing Report', 'icon' => 'bi-megaphone', 'route' => 'admin.reports.marketing', 'activeOn' => 'admin.reports.marketing', 'count' => null, 'hint' => '', 'can' => $seesReports],
+                ],
+            ],
+            [
                 'role' => 'RFQ Tracking', 'badge' => [],
                 'links' => [
                     ['label' => 'Tracking Sheet', 'icon' => 'bi-table', 'route' => 'admin.reports.rfq-tracking', 'activeOn' => 'admin.reports.rfq-tracking', 'count' => null, 'hint' => '', 'can' => $seesReports],
