@@ -456,7 +456,8 @@ it('counts each approval waiting — a row on each page — and shows it as a re
     // start, and the RFQ with no part to start, to submit.
     expect(substr_count($assistantPage, '/start-gm-assistant"') + substr_count($assistantPage, 'js-gm-assistant-submit"'))->toBe(3)
         ->and($assistantPage)->toContain($badge(3, 'awaiting your submit'))
-        ->and(substr_count($gmPage, 'data-confirm="Approve '))->toBe(3)
+        ->and(substr_count($gmPage, 'data-confirm="Would you like to approve '))->toBe(3)
+        ->and($gmPage)->toContain('data-confirm="Would you like to approve '.$split->partNumberLabel(1).'? The RFQ will be forwarded to Business Development for closure."')
         ->and($gmPage)->toContain($badge(3, 'awaiting your approval'));
 
     // One approved, one fewer.

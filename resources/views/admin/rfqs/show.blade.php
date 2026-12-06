@@ -703,7 +703,7 @@
             @endif
             @if ($canApproveGm)
                 <form action="{{ $pagePart ? route('admin.rfqs.approve-gm-part', $rfq) : route('admin.rfqs.approve-gm', $rfq) }}" method="POST"
-                      data-confirm="{{ $pagePart ? 'Approve '.$rfq->partNumberLabel($pagePart).'? The RFQ moves on to Business Development to close once every part is approved.' : 'Approve this RFQ? It moves on to Business Development to close.' }}">
+                      data-confirm="Would you like to approve {{ $pagePart ? $rfq->partNumberLabel($pagePart) : $rfq->rfq_number }}? The RFQ will be forwarded to Business Development for closure.">
                     @csrf
                     @method('PATCH')
                     @if ($pagePart)

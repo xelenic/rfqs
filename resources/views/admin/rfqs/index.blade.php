@@ -1000,7 +1000,7 @@
                                         {{-- Only this one part — see
                                              RfqController::approveGmPart() and rejectGm(). --}}
                                         <form action="{{ route('admin.rfqs.approve-gm-part', $rfq) }}" method="POST" class="d-inline"
-                                              data-confirm="Approve {{ $partLabel }}?{{ $rfq->isSplit() ? ' The RFQ moves on to Business Development to close once every part is approved.' : ' It moves on to Business Development to close.' }}">
+                                              data-confirm="Would you like to approve {{ $partLabel }}? The RFQ will be forwarded to Business Development for closure.">
                                             @csrf
                                             @method('PATCH')
                                             <input type="hidden" name="part" value="{{ $assignee->pivot->part_number }}">
@@ -1041,7 +1041,7 @@
                                             <i class="bi bi-eye"></i>
                                         </a>
                                         <form action="{{ route('admin.rfqs.approve-gm', $rfq) }}" method="POST" class="d-inline"
-                                              data-confirm="Approve this RFQ? It moves on to Business Development to close.">
+                                              data-confirm="Would you like to approve {{ $rfq->rfq_number }}? The RFQ will be forwarded to Business Development for closure.">
                                             @csrf
                                             @method('PATCH')
                                             @include('admin.rfqs._acting_as', ['role' => 'General Manager'])
