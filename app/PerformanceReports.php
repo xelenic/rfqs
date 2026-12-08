@@ -535,8 +535,15 @@ class PerformanceReports
      * and only RFQs $viewer may see. With how many rejections there were, of
      * how many RFQs, and each submitter's, most first.
      *
+     * Since 2026-12-09, at the user's request, also the rejection percentage
+     * (rate): the RFQs rejected ÷ the RFQs completed × 100, to two places —
+     * completed being closed in the same dates (bd_closed_at, as the
+     * dashboards count it), and submitted by $submitterIds too when given.
+     * Null with none completed. An RFQ rejected needn't be one of those
+     * completed, so it can pass 100.
+     *
      * @param  array<int, int>|null  $submitterIds
-     * @return array{rows: Collection<int, array<string, mixed>>, rejections: int, rfqs: int, people: Collection<int, array{user: User, count: int}>}
+     * @return array{rows: Collection<int, array<string, mixed>>, rejections: int, rfqs: int, completed: int, rate: ?float, people: Collection<int, array{user: User, count: int}>}
      */
     public function gmRejections(User $viewer, string $from, string $to, ?array $submitterIds = null): array
     {
@@ -591,10 +598,21 @@ class PerformanceReports
             ];
         })->values();
 
+        $rejected = $rows->map(fn (array $row) => $row['rfq']->id)->unique()->count();
+        $completed = Rfq::query()
+            ->visibleTo($viewer)
+            ->whereBetween('rfqs.bd_closed_at', [$start, $end])
+            ->when($submitterIds !== null, fn ($rfqs) => $rfqs->where(fn ($theirs) => $theirs
+                ->whereIn('rfqs.gm_assistant_completed_by', $submitterIds)
+                ->orWhereHas('assignees', fn ($parts) => $parts->whereIn('rfq_user.gm_assistant_completed_by', $submitterIds))))
+            ->count();
+
         return [
             'rows' => $rows,
             'rejections' => $rows->count(),
-            'rfqs' => $rows->map(fn (array $row) => $row['rfq']->id)->unique()->count(),
+            'rfqs' => $rejected,
+            'completed' => $completed,
+            'rate' => $completed === 0 ? null : round($rejected / $completed * 100, 2),
             'people' => $rows->flatMap(fn (array $row) => $row['submitters'])
                 ->groupBy('id')
                 ->map(fn (Collection $times) => ['user' => $times->first(), 'count' => $times->count()])

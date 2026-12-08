@@ -6,7 +6,10 @@
     and where it is now. For the General Manager, Admin and HR
     Executive alone (User::canViewGmRejections()).
 
-    Expects: $report (rows, rejections, rfqs, people), $everyone, $chosen,
+    Above it, the three figures the user asked for (2026-12-09): the RFQs
+    rejected, the RFQs completed, and the one as a percentage of the other.
+
+    Expects: $report (rows, rejections, rfqs, completed, rate, people), $everyone, $chosen,
     $from, $to, $operationsName and $managerName (what the two roles are
     called now).
 --}}
@@ -51,6 +54,25 @@
         </form>
     </div>
 
+    <div class="row g-3 mb-3">
+        @foreach ([
+            ['Total rejected RFQs', number_format($report['rfqs']), $report['rejections'] > $report['rfqs'] ? "Rejected {$report['rejections']} times in all" : 'In the selected dates', 'bi-x-octagon', 'danger'],
+            ['Completed RFQs', number_format($report['completed']), 'Closed in the selected dates', 'bi-check2-circle', 'success'],
+            ['RFQ rejection percentage', $report['rate'] === null ? '—' : number_format($report['rate'], 2).'%', $report['rate'] === null ? 'No RFQs completed in these dates' : number_format($report['rfqs']).' ÷ '.number_format($report['completed']).' × 100', 'bi-percent', 'warning'],
+        ] as [$figureLabel, $figure, $figureCaption, $figureIcon, $figureTone])
+            <div class="col-12 col-md-4">
+                <div class="stat-card kpi-card h-100">
+                    <div class="kpi-card-head">
+                        <span class="stat-label">{{ $figureLabel }}</span>
+                        <span class="stat-icon stat-icon-{{ $figureTone }}"><i class="bi {{ $figureIcon }}"></i></span>
+                    </div>
+                    <div class="stat-value">{{ $figure }}</div>
+                    <div class="stat-caption">{{ $figureCaption }}</div>
+                </div>
+            </div>
+        @endforeach
+    </div>
+
     <div class="card mb-3">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             <span>
@@ -68,29 +90,32 @@
             <table class="table table-hover mb-0 report-table">
                 <thead>
                     <tr>
+                        <th>RFQ number</th>
+                        <th>Customer code</th>
+                        <th>Rejection comment</th>
                         <th>Rejected on</th>
-                        <th>RFQ</th>
                         <th>Submitted by</th>
                         <th>Rejected by</th>
-                        <th>Reason</th>
                         <th>Now</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($report['rows'] as $row)
                         <tr>
-                            <td class="text-nowrap">{{ $row['at']->toBusinessTimezone()->format('M d, Y g:i A') }}</td>
                             <td>
                                 @can('rfqs.view')
                                     <a href="{{ $row['rfq']->detailsUrl($row['part']) }}" class="fw-semibold text-nowrap">{{ $row['label'] }}</a>
                                 @else
                                     <span class="fw-semibold text-nowrap">{{ $row['label'] }}</span>
                                 @endcan
-                                <div class="text-muted-soft small">{{ collect([$row['rfq']->wc_number, $row['rfq']->subject])->filter()->join(' · ') }}</div>
+                                <div class="text-muted-soft small">{{ $row['rfq']->subject }}</div>
                             </td>
+                            {{-- The customer's code is the RFQ's WC number. --}}
+                            <td class="text-nowrap">{{ $row['rfq']->wc_number ?: '—' }}</td>
+                            <td style="min-width: 220px; white-space: pre-line; overflow-wrap: anywhere;">{{ $row['reason'] ?? '—' }}</td>
+                            <td class="text-nowrap">{{ $row['at']->toBusinessTimezone()->format('M d, Y g:i A') }}</td>
                             <td>{{ $row['submitters']->pluck('name')->join(', ') ?: '—' }}</td>
                             <td>{{ $row['rejectedBy']?->name ?? '—' }}</td>
-                            <td style="min-width: 220px; white-space: pre-line; overflow-wrap: anywhere;">{{ $row['reason'] ?? '—' }}</td>
                             <td>
                                 @foreach ($row['parts']->map(fn ($part) => $whereNow($row['rfq'], $part))->unique(fn (array $now) => $now[0]) as [$nowLabel, $nowTone])
                                     <span class="badge badge-soft-{{ $nowTone }}">{{ $nowLabel }}</span>
@@ -99,7 +124,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="text-center text-muted-soft py-4">No RFQs were rejected to {{ $operationsName }} in these dates.</td>
+                            <td colspan="7" class="text-center text-muted-soft py-4">No RFQs were rejected to {{ $operationsName }} in these dates.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -108,10 +133,13 @@
     </div>
 
     @include('admin.reports.performance._how_counted', ['points' => [
+        'Total rejected RFQs: each RFQ once, however many times or parts of it were rejected in the selected dates.',
+        "Rejection percentage: rejected RFQs ÷ completed RFQs × 100. Completed means closed in the same dates — with people picked, the closed ones they had submitted. A rejected RFQ may not be closed yet, so it can be over 100%.",
+        'Customer code: the RFQ\'s WC number.',
         "Each line is one time {$managerName} rejected an RFQ, or one part of it, back to {$operationsName}. An RFQ rejected twice has two lines.",
         'Rejections only: a Return for changes isn\'t in this report, nor is anything sent back to another role.',
         "Submitted by: who in {$operationsName} had submitted it before it was rejected.",
         'Now: where it is today.',
-        'Reason: as it was given on the RFQ. There\'s none to show if that comment has since been deleted.',
+        'Rejection comment: as it was given on the RFQ. There\'s none to show if that comment has since been deleted.',
     ]])
 @endsection

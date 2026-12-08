@@ -134,7 +134,48 @@ it('lists what the General Manager rejected to GMs Operations, latest first, wit
     test()->actingAs($gm)->get(route('admin.reports.gm-rejections'))
         ->assertSee('3 rejections of 2 RFQs')
         ->assertSeeInOrder(['Sam Rivera: 2', 'Riley Chen: 1'])
-        ->assertSeeInOrder(['Dec 08, 2026 10:00 AM', 'RFQ1858', 'WC0305 · Chinaware', 'Riley Chen', 'Morgan Ito', 'Payment terms missing', 'Still with GMs Operations']);
+        ->assertSeeInOrder(['RFQ number', 'Customer code', 'Rejection comment'])
+        ->assertSeeInOrder(['RFQ1858', 'Chinaware', 'WC0305', 'Payment terms missing', 'Dec 08, 2026 10:00 AM', 'Riley Chen', 'Morgan Ito', 'Still with GMs Operations']);
+});
+
+it('gives the RFQs rejected as a percentage of those completed in the same dates', function () {
+    $gm = userWithRole('General Manager');
+    $sam = userWithRole('GMs Operations');
+    $riley = userWithRole('GMs Operations');
+    $close = function (string $number, User $submitter) use ($gm): void {
+        $rfq = submittedToGm($number, $submitter);
+        $rfq->approveByGm($gm);
+        $rfq->refresh()->closeOut(userWithRole('Business Development'));
+    };
+    $figures = fn (array $query = []) => collect(test()->actingAs($gm)->get(route('admin.reports.gm-rejections', $query))->assertOk()->viewData('report'))
+        ->only(['rejections', 'rfqs', 'completed', 'rate'])->all();
+
+    // Last month's close counts in last month.
+    rejectionClock('2026-11-30 23:50');
+    $close('RFQ1', $sam);
+    rejectionClock('2026-12-08 09:00');
+
+    // Rejected, with none completed yet: no percentage to give.
+    $rejected = submittedToGm('RFQ2', $sam);
+    gmRejects($gm, $rejected, 'No file found');
+    expect($figures())->toBe(['rejections' => 1, 'rfqs' => 1, 'completed' => 0, 'rate' => null]);
+    test()->actingAs($gm)->get(route('admin.reports.gm-rejections'))->assertSee('No RFQs completed in these dates');
+
+    // Rejected twice, it's still one RFQ.
+    $rejected->refresh()->recordGmAssistantPart(1, $sam);
+    gmRejects($gm, $rejected, 'Still none');
+    $close('RFQ3', $sam);
+    $close('RFQ4', $riley);
+    $close('RFQ5', $riley);
+
+    expect($figures())->toBe(['rejections' => 2, 'rfqs' => 1, 'completed' => 3, 'rate' => 33.33])
+        // Someone's own: what they submitted, rejected and completed.
+        ->and($figures(['people' => [$sam->id]]))->toBe(['rejections' => 2, 'rfqs' => 1, 'completed' => 1, 'rate' => 100.0])
+        ->and($figures(['people' => [$riley->id]]))->toBe(['rejections' => 0, 'rfqs' => 0, 'completed' => 2, 'rate' => 0.0])
+        ->and($figures(['from' => '2026-11-01', 'to' => '2026-11-30']))->toBe(['rejections' => 0, 'rfqs' => 0, 'completed' => 1, 'rate' => 0.0]);
+
+    test()->actingAs($gm)->get(route('admin.reports.gm-rejections'))
+        ->assertSeeInOrder(['Total rejected RFQs', 'Rejected 2 times in all', 'Completed RFQs', 'RFQ rejection percentage', '33.33%', '1 ÷ 3 × 100']);
 });
 
 it('counts a whole split sent back together as one rejection, and one rejected again as another', function () {
