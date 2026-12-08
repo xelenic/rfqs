@@ -152,13 +152,13 @@ it('gives the roles there already what they could do by their names, and nothing
     }
     $migration->down();
 
-    expect(Permission::query()->whereIn('name', array_keys(Permissions::AREAS['Reports']))->exists())->toBeFalse();
+    expect(Permission::query()->whereIn('name', ['reports.time-spent', 'reports.performance', 'reports.sourcing-figures'])->exists())->toBeFalse();
 
     $migration->up();
     $migration->up();
 
     expect(permissionsOf('Sourcing'))->toBe([])
-        ->and(permissionsOf('HR Executive'))->toBe(['attendance.approve', 'reports.performance', 'reports.time-spent', 'users.change-details', 'working-hours.manage'])
+        ->and(permissionsOf('HR Executive'))->toBe(['attendance.approve', 'reports.gm-rejections', 'reports.performance', 'reports.time-spent', 'users.change-details', 'working-hours.manage'])
         ->and(permissionsOf('HBDs Operations'))->toEqualCanonicalizing(Permissions::defaultsFor('hbds-operations'))
         ->and(permissionsOf('Operation Assistant Trainee'))->toEqualCanonicalizing(Permissions::defaultsFor('operation-assistant-trainee'))
         ->and(permissionsOf('Operation Assistant Trainee'))->not->toContain('rfqs.change-priority')
@@ -166,8 +166,12 @@ it('gives the roles there already what they could do by their names, and nothing
         ->and(DB::table('role_has_permissions')->count())->toBe(DB::table('role_has_permissions')->select('role_id', 'permission_id')->distinct()->get()->count());
 });
 
-it('lists each feature the migration makes, with the same roles, in App\Permissions', function () {
-    $features = (new ReflectionClassConstant(require database_path('migrations/2026_11_23_213920_add_feature_permissions.php'), 'FEATURES'))->getValue();
+it('lists each feature the migrations make, with the same roles, in App\Permissions', function () {
+    // A later one can give a feature to more roles.
+    $features = array_merge_recursive(...array_map(
+        fn (string $migration) => (new ReflectionClassConstant(require database_path("migrations/{$migration}.php"), 'FEATURES'))->getValue(),
+        ['2026_11_23_213920_add_feature_permissions', '2026_12_08_025943_add_gm_rejections_report_permission', '2026_12_08_033051_give_hr_executive_gm_rejections_report'],
+    ));
 
     $catalogue = collect(Permissions::AREAS)->flatMap(fn (array $permissions) => $permissions)
         ->filter(fn (array $permission) => $permission['roles'] !== null)

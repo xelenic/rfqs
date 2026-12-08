@@ -65,7 +65,7 @@
                 {{-- Admin has these in a Human Resource group of their own, after
                      RFQ Management (_sidebar_admin_groups). Each is a permission
                      of its own (App\Permissions). --}}
-                @if ((auth()->user()->canViewAttendance() || auth()->user()->canViewTimeSpentReport() || auth()->user()->canViewPerformanceReports())
+                @if ((auth()->user()->canViewAttendance() || auth()->user()->canViewTimeSpentReport() || auth()->user()->canViewPerformanceReports() || auth()->user()->canViewGmRejections())
                     && ! (auth()->user()->hasRole('Admin') && auth()->user()->can('rfqs.view')))
                     <div class="sidebar-section-title">Reports</div>
                     @if (auth()->user()->canViewAttendance())
@@ -112,6 +112,12 @@
                                 <i class="bi {{ $reportIcon }}"></i> {{ $reportLabel }}
                             </a>
                         @endforeach
+                    @endif
+                    {{-- What the General Manager rejected back to GMs Operations — theirs, HR Executive's and Admin's. --}}
+                    @if (auth()->user()->canViewGmRejections())
+                        <a href="{{ route('admin.reports.gm-rejections') }}" class="nav-link {{ request()->routeIs('admin.reports.gm-rejections') ? 'active' : '' }}">
+                            <i class="bi bi-x-octagon"></i> GM Rejections
+                        </a>
                     @endif
                 @endif
 

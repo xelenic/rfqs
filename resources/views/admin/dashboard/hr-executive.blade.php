@@ -58,6 +58,7 @@
             auth()->user()->canViewPerformanceReports() ? ['Sourcing Monthly', 'bi-calendar3', route('admin.reports.sourcing-monthly')] : null,
             auth()->user()->canViewPerformanceReports() ? ['Sourcing KPI', 'bi-speedometer2', route('admin.reports.sourcing-kpi')] : null,
             auth()->user()->canViewPerformanceReports() ? ['Marketing', 'bi-megaphone', route('admin.reports.marketing')] : null,
+            auth()->user()->canViewGmRejections() ? ['GM Rejections', 'bi-x-octagon', route('admin.reports.gm-rejections')] : null,
             auth()->user()->canViewPerformanceReports() ? ['Data Entry Daily', 'bi-keyboard', route('admin.reports.data-entry-daily')] : null,
             auth()->user()->canViewPerformanceReports() ? ['RFQ Tracking Sheet', 'bi-table', route('admin.reports.rfq-tracking')] : null,
             $canSeePeople ? ['Users', 'bi-people', route('admin.users.index')] : null,

@@ -150,6 +150,12 @@
                 ],
             ],
             [
+                'role' => 'General Manager Reports', 'badge' => [],
+                'links' => [
+                    ['label' => 'GM Rejections', 'icon' => 'bi-x-octagon', 'route' => 'admin.reports.gm-rejections', 'activeOn' => 'admin.reports.gm-rejections', 'count' => null, 'hint' => '', 'can' => auth()->user()->canViewGmRejections()],
+                ],
+            ],
+            [
                 'role' => 'RFQ Tracking', 'badge' => [],
                 'links' => [
                     ['label' => 'Tracking Sheet', 'icon' => 'bi-table', 'route' => 'admin.reports.rfq-tracking', 'activeOn' => 'admin.reports.rfq-tracking', 'count' => null, 'hint' => '', 'can' => $seesReports],

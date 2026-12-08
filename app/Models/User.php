@@ -434,6 +434,17 @@ class User extends Authenticatable
     }
 
     /**
+     * Whether this person sees the GM Rejections report — the RFQs the
+     * General Manager rejected back to GMs Operations. The General Manager's,
+     * Admin's and HR Executive's alone to begin with, as the user asked
+     * (2026-12-08).
+     */
+    public function canViewGmRejections(): bool
+    {
+        return $this->can('reports.gm-rejections');
+    }
+
+    /**
      * Whether this person sets expected RFQs and corrects supplier calls on
      * the Sourcing Summary report (SourcingDayFigure). Others who see the
      * report only see it.

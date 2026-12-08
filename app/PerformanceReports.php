@@ -4,6 +4,8 @@ namespace App;
 
 use App\Models\Attendance;
 use App\Models\Rfq;
+use App\Models\RfqComment;
+use App\Models\RfqReturn;
 use App\Models\RfqStep;
 use App\Models\Role;
 use App\Models\Setting;
@@ -518,6 +520,86 @@ class PerformanceReports
                 'rate' => $rate($sum('completed'), $sum('total')),
                 'items' => $sum('items'),
             ],
+        ];
+    }
+
+    /**
+     * The GM Rejections report: each time the General Manager rejected an
+     * RFQ, or a part of one, back to GMs Operations from $from to $to
+     * ("Y-m-d", days in Setting::timezone()), latest first — Rejects only,
+     * not Returns for changes. Since 2026-12-08, at the user's request. Each
+     * has who rejected it, who in GMs Operations had submitted it (submitters,
+     * several when a whole split went back), the reason given — from the
+     * thread, null if that comment's been deleted — and the parts sent back,
+     * as they stand now. Only those $submitterIds had submitted, when given,
+     * and only RFQs $viewer may see. With how many rejections there were, of
+     * how many RFQs, and each submitter's, most first.
+     *
+     * @param  array<int, int>|null  $submitterIds
+     * @return array{rows: Collection<int, array<string, mixed>>, rejections: int, rfqs: int, people: Collection<int, array{user: User, count: int}>}
+     */
+    public function gmRejections(User $viewer, string $from, string $to, ?array $submitterIds = null): array
+    {
+        [$start] = $this->dayBounds($from);
+        [, $end] = $this->dayBounds($to);
+        [$start, $end] = [$start->setTimezone(config('app.timezone')), $end->setTimezone(config('app.timezone'))];
+
+        // One rejection a batch: a whole RFQ's parts went back together.
+        $batches = RfqReturn::query()
+            ->where('from_stage', 'gm_review')
+            ->where('target_stage', 'gm_assistant')
+            ->where('is_return', false)
+            ->whereBetween('created_at', [$start, $end])
+            ->whereHas('rfq', fn ($rfqs) => $rfqs->visibleTo($viewer))
+            ->with(['rfq.assignees', 'returnedBy'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('batch');
+
+        $submittersOf = fn (Collection $returns) => $returns->map(fn (RfqReturn $return) => (int) ($return->part_before['gm_assistant_completed_by'] ?? 0))->filter()->unique()->values();
+
+        if ($submitterIds !== null) {
+            $batches = $batches->filter(fn (Collection $returns) => $submittersOf($returns)->intersect($submitterIds)->isNotEmpty());
+        }
+
+        $users = User::query()->whereIn('id', $batches->flatMap($submittersOf)->unique())->get()->keyBy('id');
+        $comments = RfqComment::query()
+            ->whereIn('rfq_id', $batches->map(fn (Collection $returns) => $returns->first()->rfq_id)->unique())
+            ->where('action', 'rejected')
+            ->get()
+            ->groupBy('rfq_id');
+
+        $rows = $batches->map(function (Collection $returns) use ($submittersOf, $users, $comments): array {
+            $first = $returns->first();
+
+            // The thread's record of it: posted with it, by the same person, about the same part.
+            $comment = $comments->get($first->rfq_id)?->first(fn (RfqComment $comment) => $comment->user_id === $first->returned_by
+                && $comment->created_at->between($first->created_at, $first->created_at->copy()->addSeconds(10))
+                && ! ($comment->meta['returned'] ?? false)
+                && ($first->whole ? ! isset($comment->meta['part']) : (int) ($comment->meta['part'] ?? $first->part_number) === $first->part_number));
+
+            return [
+                'rfq' => $first->rfq,
+                'label' => $first->whole ? $first->rfq->rfq_number : $first->rfq->partNumberLabel($first->part_number),
+                'part' => $first->whole ? null : $first->part_number,
+                'at' => $first->created_at,
+                'rejectedBy' => $first->returnedBy,
+                'submitters' => $submittersOf($returns)->map(fn (int $id) => $users->get($id))->filter()->values(),
+                'reason' => $comment?->body,
+                'parts' => $returns->map(fn (RfqReturn $return) => $first->rfq->assigneeForPart($return->part_number)?->pivot)->values(),
+            ];
+        })->values();
+
+        return [
+            'rows' => $rows,
+            'rejections' => $rows->count(),
+            'rfqs' => $rows->map(fn (array $row) => $row['rfq']->id)->unique()->count(),
+            'people' => $rows->flatMap(fn (array $row) => $row['submitters'])
+                ->groupBy('id')
+                ->map(fn (Collection $times) => ['user' => $times->first(), 'count' => $times->count()])
+                ->sortBy([['count', 'desc'], fn (array $one, array $other) => strcasecmp($one['user']->name, $other['user']->name)])
+                ->values(),
         ];
     }
 

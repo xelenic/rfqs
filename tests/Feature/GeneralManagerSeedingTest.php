@@ -33,8 +33,8 @@ it('gives the General Manager role its approval permissions, and no oversight-on
     $permissions = Role::findByName('General Manager')->permissions->pluck('name')->sort()->values()->all();
 
     // What the Manager had on top — users, roles and permissions — isn't the
-    // General Manager's. All RFQs is (App\Permissions).
-    expect($permissions)->toBe(['rfqs.edit', 'rfqs.list-all', 'rfqs.view']);
+    // General Manager's. All RFQs and the GM Rejections report are (App\Permissions).
+    expect($permissions)->toBe(['reports.gm-rejections', 'rfqs.edit', 'rfqs.list-all', 'rfqs.view']);
 });
 
 it('folds a Manager role from an earlier seed into General Manager, keeping its accounts and their logins', function () {

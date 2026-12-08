@@ -34,7 +34,7 @@ it('seeds HR Executive with a description, adding and keeping people, its featur
 
     expect($role->description)->toContain('attendance sheet')
         ->and($role->permissions->pluck('name')->sort()->values()->all())->toBe([
-            'attendance.approve', 'reports.performance', 'reports.time-spent', 'users.change-details',
+            'attendance.approve', 'reports.gm-rejections', 'reports.performance', 'reports.time-spent', 'users.change-details',
             'users.create', 'users.edit', 'users.view', 'working-hours.manage',
         ]);
 });

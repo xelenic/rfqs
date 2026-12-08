@@ -38,7 +38,8 @@ final class Permissions
         ],
         'Reports' => [
             'reports.time-spent' => ['label' => 'Time Spent report', 'hint' => 'How long each step took, and the deadlines exceeded.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],
-            'reports.performance' => ['label' => 'Performance reports', 'hint' => 'Sourcing Daily, Sourcing Summary, Sourcing Monthly, Data Entry Daily and the RFQ Tracking Sheet.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],
+            'reports.performance' => ['label' => 'Performance reports', 'hint' => 'Sourcing Daily, Summary, Monthly and KPI, Marketing, Data Entry Daily and the RFQ Tracking Sheet.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],
+            'reports.gm-rejections' => ['label' => 'GM Rejections report', 'hint' => 'The RFQs the General Manager rejected back to GMs Operations, with the reasons.', 'roles' => ['admin', 'general-manager', 'hr-executive']],
             'reports.sourcing-figures' => ['label' => 'Change Sourcing Summary figures', 'hint' => 'Set expected RFQs, and correct supplier calls, on the Sourcing Summary.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee']],
         ],
         'Attendance and hours' => [

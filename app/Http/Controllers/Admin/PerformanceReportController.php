@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Rfq;
+use App\Models\Role;
 use App\Models\Setting;
 use App\Models\SourcingDayFigure;
 use App\Models\User;
@@ -27,7 +28,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * has it), and — since 2026-11-28 — Sourcing's monthly KPI report, which
  * downloads as an Excel workbook with live formulas, and — since 2026-12-04
  * — the Marketing report: the RFQs each Business Development person
- * created, and how many are completed. The person reports take
+ * created, and how many are completed. The GM Rejections report (since
+ * 2026-12-08) is the General Manager's, Admin's and HR Executive's alone
+ * (reports.gm-rejections). The person reports take
  * one person, several or everyone, and a day range or a month; each has its
  * totals at the bottom and sorts by name, date, RFQ count or item count. The
  * figures come from App\PerformanceReports.
@@ -343,6 +346,33 @@ class PerformanceReportController extends Controller
             'to' => $to,
             'sort' => $sort,
             'descending' => $descending,
+        ]);
+    }
+
+    /**
+     * The GM Rejections report (App\PerformanceReports::gmRejections()): the
+     * RFQs the General Manager rejected back to GMs Operations in the range —
+     * this month so far by default, any length — narrowed to whoever in GMs
+     * Operations is picked. For the General Manager, Admin and HR
+     * Executive (User::canViewGmRejections()), not everyone with the others.
+     */
+    public function gmRejections(Request $request): View
+    {
+        abort_unless($request->user()->canViewGmRejections(), 403, 'Your role can\'t see the GM rejections report.');
+
+        $everyone = PerformanceReports::people('GMs Operations');
+        $people = $this->chosen($request, $everyone);
+        [$from, $to] = $this->dayRange($request, capped: false, defaultFrom: CarbonImmutable::parse(Setting::today())->startOfMonth()->toDateString());
+
+        return view('admin.reports.performance.gm_rejections', [
+            // Nobody picked is everyone's, whoever submitted them — someone who's left the role too.
+            'report' => (new PerformanceReports)->gmRejections($request->user(), $from, $to, $people->count() < $everyone->count() ? $people->pluck('id')->all() : null),
+            'everyone' => $everyone,
+            'chosen' => $people->pluck('id')->all(),
+            'from' => $from,
+            'to' => $to,
+            'operationsName' => Role::findBySlug('GMs Operations')->name ?? 'GMs Operations',
+            'managerName' => Role::findBySlug('General Manager')->name ?? 'General Manager',
         ]);
     }
 
