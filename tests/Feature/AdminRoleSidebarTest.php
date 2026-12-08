@@ -397,8 +397,8 @@ it('gives Admin an All RFQs link, to every RFQ whatever its status', function ()
     test()->actingAs($admin)->get(indexUrl(['status' => 'Pending', 'role' => 'sourcing']))->assertOk()
         ->assertSee($link.' "', false);
 
-    // Admin's, the General Manager's (below) and Senior Operations' (RfqStatusFilterTest) alone.
-    foreach (['Sourcing', 'Data Entry', 'Business Development', 'Head of Business Development', 'GMs Operations'] as $role) {
+    // Admin's, the General Manager's and GMs Operations' (below) and Senior Operations' (RfqStatusFilterTest) alone.
+    foreach (['Sourcing', 'Data Entry', 'Business Development', 'Head of Business Development'] as $role) {
         test()->actingAs(userWithRole($role))->get(route('admin.dashboard'))->assertOk()
             ->assertDontSee('All RFQs');
     }
@@ -437,4 +437,33 @@ it('gives the General Manager an All RFQs link too, to every RFQ whatever its st
     test()->actingAs($gm)->get(route('admin.rfqs.index', ['status' => 'Pending']))->assertOk()
         ->assertSee('<title>Review', false)
         ->assertSee($link.' "', false);
+});
+
+it('gives GMs Operations an All RFQs link too, to every RFQ whatever its status or stage', function () {
+    $gmsOperations = userWithRole('GMs Operations');
+    Rfq::factory()->create(['rfq_number' => 'RFQ17201']);
+    Rfq::factory()->create(['rfq_number' => 'RFQ17202', 'status' => 'Completed', 'stage' => 'closed']);
+    Rfq::factory()->create(['rfq_number' => 'RFQ17203', 'status' => Rfq::ON_HOLD]);
+    Rfq::factory()->create(['rfq_number' => 'RFQ17204', 'status' => Rfq::CANCELLED]);
+    Rfq::factory()->create(['rfq_number' => 'RFQ17205', 'stage' => 'senior_ops_review']);
+
+    $link = 'href="'.route('admin.rfqs.index').'" class="nav-link';
+
+    test()->actingAs($gmsOperations)->get(route('admin.dashboard'))->assertOk()
+        ->assertSee($link.' "', false)
+        ->assertSee('All RFQs');
+
+    $page = test()->actingAs($gmsOperations)->get(route('admin.rfqs.index'))->assertOk()
+        ->assertSee($link.' active"', false)
+        ->assertSee('<title>All RFQs', false);
+
+    expect(pageMain($page))->toContain('RFQ17201')
+        ->toContain('RFQ17202')
+        ->toContain('RFQ17203')
+        ->toContain('RFQ17204')
+        ->toContain('RFQ17205');
+
+    foreach (Rfq::query()->get() as $rfq) {
+        test()->actingAs($gmsOperations)->get(route('admin.rfqs.show', $rfq))->assertOk();
+    }
 });

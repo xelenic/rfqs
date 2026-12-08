@@ -29,7 +29,7 @@ final class Permissions
             'rfqs.create' => ['label' => 'Create RFQs', 'hint' => 'Add new RFQs.', 'roles' => null],
             'rfqs.edit' => ['label' => 'Work on RFQs', 'hint' => 'Take their step\'s actions on an RFQ, and edit it where their role may.', 'roles' => null],
             'rfqs.delete' => ['label' => 'Delete comments', 'hint' => 'Delete anyone\'s comment on an RFQ, not only their own.', 'roles' => null],
-            'rfqs.list-all' => ['label' => 'All RFQs', 'hint' => 'All RFQs in the sidebar — every RFQ, whatever its status or step.', 'roles' => ['admin', 'general-manager', 'hbds-operations', 'operation-assistant-trainee']],
+            'rfqs.list-all' => ['label' => 'All RFQs', 'hint' => 'All RFQs in the sidebar — every RFQ, whatever its status or step.', 'roles' => ['admin', 'general-manager', 'hbds-operations', 'operation-assistant-trainee', 'gms-operations']],
             'rfqs.change-status' => ['label' => 'Hold, cancel and resume', 'hint' => 'Put an RFQ or a part on hold, cancel it, or set it going again.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee']],
             'rfqs.change-priority' => ['label' => 'Change priority', 'hint' => 'Change an RFQ\'s priority level when editing it.', 'roles' => ['admin', 'business-development', 'hbds-operations']],
             'rfqs.return-to-senior-ops' => ['label' => 'Send Sourcing parts back to Senior Operations', 'hint' => 'Send a part still with Sourcing back to Senior Operations to assign again, for the member.', 'roles' => ['admin']],
