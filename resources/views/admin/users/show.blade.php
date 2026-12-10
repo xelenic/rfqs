@@ -74,6 +74,9 @@
                 </div>
                 <div class="user-profile-details">
                     <span><i class="bi bi-envelope"></i> <a href="mailto:{{ $user->email }}">{{ $user->email }}</a></span>
+                    @if ($user->employee_number)
+                        <span><i class="bi bi-person-badge"></i> Employee no. {{ $user->employee_number }}</span>
+                    @endif
                     {{-- The day they joined the company, given on the Users form; else when their account was made. --}}
                     <span><i class="bi bi-calendar3"></i> Joined {{ $user->joined_on?->format('M d, Y') ?? $user->created_at->copy()->setTimezone($timezone)->format('M d, Y') }}</span>
                     {{-- Their time off this year, at a glance — the rest on the Attendance tab. --}}
@@ -162,6 +165,7 @@
                             data-id="{{ $user->id }}"
                             data-name="{{ $user->name }}"
                             data-email="{{ $user->email }}"
+                            data-employee-number="{{ $user->employee_number }}"
                             data-joined-on="{{ $user->joined_on?->toDateString() }}"
                             data-roles="{{ $user->roles->pluck('name')->join(',') }}"
                             data-categories="{{ $user->jobCategories->pluck('id')->join(',') }}">
@@ -240,6 +244,14 @@
                         <dd>{{ $user->name }}</dd>
                         <dt>Email</dt>
                         <dd><a href="mailto:{{ $user->email }}">{{ $user->email }}</a></dd>
+                        <dt>Employee number</dt>
+                        <dd>
+                            @if ($user->employee_number)
+                                {{ $user->employee_number }}
+                            @else
+                                <span class="text-muted-soft">Not given</span>
+                            @endif
+                        </dd>
                         <dt>Roles</dt>
                         <dd>{{ $user->roles->pluck('name')->join(', ') ?: 'No role' }}</dd>
                         @if ($user->takesJobCategoryTags())

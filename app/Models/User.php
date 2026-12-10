@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
 use Spatie\Permission\Contracts\Role as RoleContract;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'joined_on', 'password'])]
+#[Fillable(['name', 'email', 'employee_number', 'joined_on', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {

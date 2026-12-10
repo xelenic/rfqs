@@ -28,6 +28,19 @@
         @enderror
     </div>
 
+    {{-- Their three-digit employee number: no two active people share one,
+         but a deactivated person's is free to give again (UserController::employeeNumberRules()). --}}
+    <div class="col-md-6">
+        <label for="{{ $idPrefix }}-employee_number" class="form-label">Employee number <span class="text-muted-soft fw-normal">(optional)</span></label>
+        <input type="text" name="employee_number" id="{{ $idPrefix }}-employee_number" class="form-control @error('employee_number', $idPrefix) is-invalid @enderror"
+               value="{{ $showOld ? old('employee_number') : '' }}" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="e.g. 007"
+               title="Exactly 3 digits" autocomplete="off">
+        @error('employee_number', $idPrefix)
+            <div class="invalid-feedback">{{ $message }}</div>
+        @enderror
+        <div class="form-text">Exactly 3 digits. A deactivated person's number can be given to someone new.</div>
+    </div>
+
     {{-- The day they joined the company — what the Sourcing KPI report
          counts their tenure from (not when this account was made). --}}
     <div class="col-md-6">

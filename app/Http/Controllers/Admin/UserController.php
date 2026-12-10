@@ -17,6 +17,7 @@ use App\Models\WorkingSchedule;
 use App\Notifications\AccountCreated;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,28 @@ use Throwable;
 
 class UserController extends Controller implements HasMiddleware
 {
+    /**
+     * What's said when an employee number is refused (employeeNumberRules()).
+     *
+     * @var array<string, string>
+     */
+    /**
+     * How the Users list can be sorted (?sort=, with ?dir=asc|desc), and what
+     * each is called in its Sort by menu. Without one it's newest first.
+     *
+     * @var array<string, string>
+     */
+    public const SORTS = [
+        'name' => 'Name',
+        'employee_number' => 'Employee number',
+        'role' => 'Role',
+    ];
+
+    private const EMPLOYEE_NUMBER_MESSAGES = [
+        'employee_number.regex' => 'The employee number must be exactly 3 digits, like 007.',
+        'employee_number.unique' => 'That employee number belongs to someone active already.',
+    ];
+
     public static function middleware(): array
     {
         return [
@@ -47,18 +70,28 @@ class UserController extends Controller implements HasMiddleware
 
     public function index(Request $request): View
     {
+        $sort = array_key_exists((string) $request->query('sort'), self::SORTS) ? (string) $request->query('sort') : null;
+        $descending = $request->query('dir') === 'desc';
+        $employeeNumber = substr(preg_replace('/\D/', '', $request->string('employee_number')->toString()), 0, 3);
+        $filterRoles = Role::query()->orderBy('name')->get(['id', 'name']);
+        $roleId = $filterRoles->firstWhere('id', $request->integer('role'))?->id;
+
         $users = User::query()
             ->with(['roles', 'jobCategories', 'extraWorkingHours' => fn ($ranges) => $ranges->current()])
             ->when($request->string('search')->trim()->toString(), function ($query, $search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('employee_number', $search);
                 });
             })
             // Everyone, or just the active or the deactivated (?state=).
             ->when($request->query('state') === 'active', fn ($query) => $query->active())
             ->when($request->query('state') === 'deactivated', fn ($query) => $query->whereNotNull('deactivated_at'))
-            ->latest()
+            // Employee numbers starting with what's typed: "04" finds 040–049.
+            ->when($employeeNumber !== '', fn ($query) => $query->where('users.employee_number', 'like', $employeeNumber.'%'))
+            ->when($roleId, fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->whereKey($roleId)))
+            ->tap(fn ($query) => $this->sortUsers($query, $sort, $descending))
             ->paginate(10)
             ->withQueryString();
 
@@ -67,9 +100,45 @@ class UserController extends Controller implements HasMiddleware
             'search' => $request->string('search')->toString(),
             'state' => in_array($request->query('state'), ['active', 'deactivated'], true) ? $request->query('state') : null,
             'deactivatedCount' => User::query()->whereNotNull('deactivated_at')->count(),
+            'employeeNumber' => $employeeNumber,
+            'filterRoles' => $filterRoles,
+            'roleId' => $roleId,
+            'sort' => $sort,
+            'descending' => $descending,
             'roles' => $this->assignableRoles($request->user()),
             'jobCategories' => JobCategory::query()->orderBy('name')->get(['id', 'name']),
         ]);
+    }
+
+    /**
+     * Orders the Users list by $sort (one of SORTS), or newest first without
+     * one. People without an employee number, or without a role, come last
+     * either way; someone with several roles sorts by the first of them A–Z.
+     * Ties go by name.
+     *
+     * @param  Builder<User>  $query
+     */
+    private function sortUsers(Builder $query, ?string $sort, bool $descending): void
+    {
+        $direction = $descending ? 'desc' : 'asc';
+
+        match ($sort) {
+            'name' => $query->orderBy('users.name', $direction),
+            'employee_number' => $query->orderByRaw('users.employee_number is null')->orderBy('users.employee_number', $direction),
+            'role' => $query->orderByRaw('(select count(*) from model_has_roles where model_has_roles.model_id = users.id and model_has_roles.model_type = ?) = 0', [(new User)->getMorphClass()])
+                ->orderBy(
+                    Role::query()->selectRaw('min(roles.name)')
+                        ->join('model_has_roles', 'model_has_roles.role_id', '=', 'roles.id')
+                        ->whereColumn('model_has_roles.model_id', 'users.id')
+                        ->where('model_has_roles.model_type', (new User)->getMorphClass()),
+                    $direction,
+                ),
+            default => $query->latest(),
+        };
+
+        if ($sort !== null && $sort !== 'name') {
+            $query->orderBy('users.name');
+        }
     }
 
     /**
@@ -404,6 +473,26 @@ class UserController extends Controller implements HasMiddleware
     }
 
     /**
+     * Rules for an employee number: exactly three digits, and no one else's
+     * among the active accounts. A deactivated person's number is free to
+     * give again, so they're left out of the check; $user is the person being
+     * edited, whose own number doesn't clash with itself.
+     *
+     * @return array<int, mixed>
+     */
+    private function employeeNumberRules(?User $user = null): array
+    {
+        return [
+            'nullable',
+            'string',
+            'regex:/^[0-9]{3}\z/',
+            Rule::unique('users', 'employee_number')
+                ->whereNull('deactivated_at')
+                ->ignore($user?->id),
+        ];
+    }
+
+    /**
      * The roles $user can give someone: any, for an Admin — and every one
      * but Admin for anyone else who adds people (HR Executive).
      *
@@ -432,6 +521,7 @@ class UserController extends Controller implements HasMiddleware
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'employee_number' => $this->employeeNumberRules(),
             'joined_on' => ['nullable', 'date_format:Y-m-d'],
             'sign_in' => ['nullable', Rule::in($setsPasswords ? ['email_link', 'password'] : ['email_link'])],
             'password' => ['exclude_unless:sign_in,password', 'required', 'string', 'min:8', 'confirmed'],
@@ -440,6 +530,7 @@ class UserController extends Controller implements HasMiddleware
             'job_categories' => ['array'],
             'job_categories.*' => ['integer', 'exists:job_categories,id'],
         ], [
+            ...self::EMPLOYEE_NUMBER_MESSAGES,
             'sign_in.in' => 'Your role can\'t set a password for someone — email them a link instead.',
             'roles.*.in' => 'Pick from the roles listed.',
             'job_categories.*.exists' => 'Pick from the job categories listed.',
@@ -455,6 +546,7 @@ class UserController extends Controller implements HasMiddleware
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
+            'employee_number' => $validated['employee_number'] ?? null,
             'joined_on' => $validated['joined_on'] ?? null,
             // Without one set here nobody knows it — they set their own from the email.
             'password' => Hash::make($setsPassword ? $validated['password'] : Str::random(64)),
@@ -532,11 +624,22 @@ class UserController extends Controller implements HasMiddleware
             return back()->with('error', "{$user->name}'s account is already active.");
         }
 
-        $user->forceFill(['deactivated_at' => null, 'deactivated_by' => null])->save();
+        // Their number was freed when they left; if someone active has it now, it stays theirs.
+        $takenBy = $user->employee_number === null ? null : User::query()->active()
+            ->where('employee_number', $user->employee_number)
+            ->whereKeyNot($user->id)
+            ->first();
+
+        $user->forceFill([
+            'deactivated_at' => null,
+            'deactivated_by' => null,
+            ...($takenBy ? ['employee_number' => null] : []),
+        ])->save();
 
         Log::info('An Admin activated an account.', ['admin_id' => $request->user()->id, 'user_id' => $user->id, 'user' => $user->email]);
 
-        return back()->with('status', "Activated {$user->name} — they can sign in again.");
+        return back()->with('status', "Activated {$user->name} — they can sign in again."
+            .($takenBy ? " Their employee number {$takenBy->employee_number} now belongs to {$takenBy->name}, so give them a new one." : ''));
     }
 
     /**
@@ -582,6 +685,7 @@ class UserController extends Controller implements HasMiddleware
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'employee_number' => $this->employeeNumberRules($user),
             'joined_on' => ['nullable', 'date_format:Y-m-d'],
             'password' => $request->user()->can('users.set-password') ? ['nullable', 'string', 'min:8', 'confirmed'] : ['prohibited'],
             'roles' => ['array'],
@@ -589,6 +693,7 @@ class UserController extends Controller implements HasMiddleware
             'job_categories' => ['array'],
             'job_categories.*' => ['integer', 'exists:job_categories,id'],
         ], [
+            ...self::EMPLOYEE_NUMBER_MESSAGES,
             'password.prohibited' => 'Your role can\'t set someone\'s password — send them a link instead.',
             'roles.*.in' => 'Pick from the roles listed.',
             'job_categories.*.exists' => 'Pick from the job categories listed.',
@@ -602,6 +707,10 @@ class UserController extends Controller implements HasMiddleware
 
         $user->name = $validated['name'];
         $user->email = $validated['email'];
+
+        if (array_key_exists('employee_number', $validated)) {
+            $user->employee_number = $validated['employee_number'];
+        }
 
         // The day they joined (Sourcing KPI report), when the form sent it.
         if (array_key_exists('joined_on', $validated)) {

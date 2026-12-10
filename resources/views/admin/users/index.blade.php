@@ -5,15 +5,39 @@
 @section('content')
     <div class="card">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <form method="GET" class="d-flex gap-2">
-                <input type="search" name="search" value="{{ $search }}" class="form-control form-control-sm" placeholder="Search users..." style="min-width:220px;">
+            {{-- Search, and narrow by state, employee number or role; sort by
+                 name, employee number or role either way (UserController::SORTS)
+                 — here, or by a column's heading. --}}
+            <form method="GET" class="d-flex flex-wrap align-items-center gap-2 user-filters">
+                <input type="search" name="search" value="{{ $search }}" class="form-control form-control-sm" placeholder="Search name, email or employee no." aria-label="Search" style="min-width:220px;">
+                <input type="text" name="employee_number" value="{{ $employeeNumber }}" class="form-control form-control-sm" placeholder="Employee no."
+                       aria-label="Employee number starts with" inputmode="numeric" pattern="[0-9]{1,3}" maxlength="3" style="width:120px;">
+                <select name="role" class="form-select form-select-sm w-auto" aria-label="Role" onchange="this.form.submit()">
+                    <option value="">All roles</option>
+                    @foreach ($filterRoles as $role)
+                        <option value="{{ $role->id }}" @selected($roleId === $role->id)>{{ $role->name }}</option>
+                    @endforeach
+                </select>
                 {{-- Everyone, or just the active or the deactivated accounts. --}}
                 <select name="state" class="form-select form-select-sm w-auto" aria-label="Show" onchange="this.form.submit()">
                     <option value="" @selected($state === null)>Everyone</option>
                     <option value="active" @selected($state === 'active')>Active</option>
                     <option value="deactivated" @selected($state === 'deactivated')>Deactivated{{ $deactivatedCount ? " ({$deactivatedCount})" : '' }}</option>
                 </select>
-                <button class="btn btn-sm btn-outline-secondary" type="submit"><i class="bi bi-search"></i></button>
+                <select name="sort" class="form-select form-select-sm w-auto" aria-label="Sort by" onchange="this.form.submit()">
+                    <option value="" @selected($sort === null)>Sort: Newest first</option>
+                    @foreach (\App\Http\Controllers\Admin\UserController::SORTS as $key => $label)
+                        <option value="{{ $key }}" @selected($sort === $key)>Sort: {{ $label }}</option>
+                    @endforeach
+                </select>
+                <select name="dir" class="form-select form-select-sm w-auto" aria-label="Order" onchange="this.form.submit()" @disabled($sort === null)>
+                    <option value="asc" @selected(! $descending)>{{ in_array($sort, ['name', 'role'], true) ? 'A–Z' : 'Ascending' }}</option>
+                    <option value="desc" @selected($descending)>{{ in_array($sort, ['name', 'role'], true) ? 'Z–A' : 'Descending' }}</option>
+                </select>
+                <button class="btn btn-sm btn-outline-secondary" type="submit" aria-label="Apply"><i class="bi bi-search"></i></button>
+                @if ($search !== '' || $employeeNumber !== '' || $roleId || $state || $sort)
+                    <a href="{{ route('admin.users.index') }}" class="btn btn-sm btn-link text-decoration-none">Clear</a>
+                @endif
             </form>
 
             @can('users.create')
@@ -27,9 +51,10 @@
             <table class="table table-hover mb-0">
                 <thead>
                     <tr>
-                        <th>Name</th>
+                        @include('admin.reports.performance._sort_th', ['key' => 'name', 'label' => 'Name'])
+                        @include('admin.reports.performance._sort_th', ['key' => 'employee_number', 'label' => 'Employee no.'])
                         <th>Email</th>
-                        <th>Roles</th>
+                        @include('admin.reports.performance._sort_th', ['key' => 'role', 'label' => 'Roles'])
                         <th>Joined</th>
                         <th class="text-end">Actions</th>
                     </tr>
@@ -57,6 +82,13 @@
                                             </span>
                                         @endforeach
                                     </div>
+                                @endif
+                            </td>
+                            <td>
+                                @if ($user->employee_number)
+                                    {{ $user->employee_number }}
+                                @else
+                                    <span class="text-muted-soft">—</span>
                                 @endif
                             </td>
                             <td>{{ $user->email }}</td>
@@ -101,7 +133,8 @@
                                                         data-id="{{ $user->id }}"
                                                         data-name="{{ $user->name }}"
                                                         data-email="{{ $user->email }}"
-                                                        data-joined-on="{{ $user->joined_on?->toDateString() }}"
+                                                        data-employee-number="{{ $user->employee_number }}"
+                            data-joined-on="{{ $user->joined_on?->toDateString() }}"
                                                         data-roles="{{ $user->roles->pluck('name')->join(',') }}"
                             data-categories="{{ $user->jobCategories->pluck('id')->join(',') }}">
                                                     <i class="bi bi-pencil"></i> Edit
@@ -161,7 +194,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="text-center text-muted-soft py-4">No users found.</td>
+                            <td colspan="6" class="text-center text-muted-soft py-4">No users found.</td>
                         </tr>
                     @endforelse
                 </tbody>
