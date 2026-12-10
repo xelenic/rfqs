@@ -958,6 +958,7 @@
                             <th>WC Number</th>
                             <th>RFQ Number</th>
                             <th>Subject</th>
+                            <th>Created By</th>
                             <th>Priority</th>
                             <th>Sourcing</th>
                             <th>{{ $onRejectedPage ? 'Rejected At' : 'Submitted' }}</th>
@@ -981,6 +982,7 @@
                                             @include('admin.rfqs._rejected_note', ['assignment' => $assignee->pivot])
                                         @endif
                                     </td>
+                                    <td class="text-nowrap">{{ $rfq->creator?->name ?? '—' }}</td>
                                     <td><span class="badge {{ $rfq->priorityBadgeClass() }}">{{ $rfq->priorityLabel() }}</span></td>
                                     <td>{{ $assignee->name }}</td>
                                     <td class="text-muted-soft">
@@ -1028,6 +1030,7 @@
                                     <td class="fw-semibold">{{ $rfq->wc_number }}</td>
                                     <td class="text-nowrap">{{ $rfq->rfq_number }}</td>
                                     <td>{{ $rfq->subject }}</td>
+                                    <td class="text-nowrap">{{ $rfq->creator?->name ?? '—' }}</td>
                                     <td><span class="badge {{ $rfq->priorityBadgeClass() }}">{{ $rfq->priorityLabel() }}</span></td>
                                     <td class="text-muted-soft">—</td>
                                     <td class="text-muted-soft">
@@ -1061,7 +1064,7 @@
                             @endif
                         @empty
                             <tr>
-                                <td colspan="7" class="text-center text-muted-soft py-4">
+                                <td colspan="8" class="text-center text-muted-soft py-4">
                                     @if ($onRejectedPage)
                                         Nothing's been rejected back to you — you're all caught up.
                                     @else
