@@ -9,6 +9,7 @@ use App\Models\Rfq;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
+use App\Notifications\DataEntryIdle;
 use App\Models\WorkingSchedule;
 use App\RfqDataEraser;
 use Carbon\CarbonImmutable;
@@ -49,6 +50,7 @@ class SettingsController extends Controller
         return view('admin.settings.edit', [
             'user' => $user->load('roles'),
             'closesRfqs' => $user->hasAnyRole(self::CLOSING_ROLES),
+            'hearsOfIdleDataEntry' => $user->hasAnyRole(DataEntryIdle::RECIPIENT_ROLES),
             'isAdmin' => $user->hasRole('Admin'),
             'managesSettings' => $managesSettings,
             'clearsRfqData' => $user->can('rfqs.clear-data'),
@@ -153,6 +155,11 @@ class SettingsController extends Controller
         // Only offered to the people who close RFQs — leave everyone else's be.
         if ($user->hasAnyRole(self::CLOSING_ROLES)) {
             $preferences['celebrations'] = $request->boolean('celebrations');
+        }
+
+        // Only offered to those the Data Entry idle alert goes to.
+        if ($user->hasAnyRole(DataEntryIdle::RECIPIENT_ROLES)) {
+            $preferences['data_entry_idle_alerts'] = $request->boolean('data_entry_idle_alerts');
         }
 
         $user->preferences = $preferences;
@@ -676,7 +683,7 @@ class SettingsController extends Controller
 
     /**
      * Adds a company holiday (Setting::holidays()) — or renames one already
-     * there. The Sourcing KPI report doesn't count it as a working day.
+     * there. It's a day off for everyone wherever time is counted.
      */
     public function storeHoliday(Request $request): RedirectResponse
     {

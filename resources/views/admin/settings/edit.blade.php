@@ -284,6 +284,16 @@
                             </div>
                         @endif
 
+                        @if ($hearsOfIdleDataEntry)
+                            <div class="form-check form-switch mb-3">
+                                <input type="hidden" name="data_entry_idle_alerts" value="0">
+                                <input class="form-check-input" type="checkbox" role="switch" name="data_entry_idle_alerts" value="1" id="pref-data-entry-idle-alerts"
+                                       @checked($user->preference('data_entry_idle_alerts'))>
+                                <label class="form-check-label fw-semibold" for="pref-data-entry-idle-alerts">Data Entry idle alerts</label>
+                                <div class="form-text">Tell me when someone in Data Entry hasn't started anything for a while, with parts waiting.</div>
+                            </div>
+                        @endif
+
                         <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Save preferences</button>
                     </form>
                 </div>
@@ -1129,7 +1139,7 @@
                         <span class="badge badge-soft-primary">Admin</span>
                     </div>
                     <div class="card-body">
-                        <p class="text-muted-soft small">Days the company is closed. The Sourcing KPI report doesn't count them as working days, nor expect any RFQs on them. Countdowns and time spent still go by the working hours alone.</p>
+                        <p class="text-muted-soft small">Days the company is closed. They're days off for everyone: countdowns, time spent, idle time and the reports don't count them as working time, and the Sourcing KPI report doesn't expect any RFQs on them.</p>
 
                         <form method="POST" action="{{ route('admin.settings.holidays.store') }}" class="d-flex flex-wrap align-items-start gap-2 mb-3" novalidate>
                             @csrf

@@ -131,6 +131,30 @@ it('alerts Senior Operations and Admin once Data Entry\'s been idle 10 working m
     expect(idleAlertsOf($seniorOps))->toHaveCount(1);
 });
 
+it('skips whoever turned Data Entry idle alerts off in their preferences', function () {
+    [, $seniorOps, $admin] = idleCast();
+    $admin->update(['preferences' => ['data_entry_idle_alerts' => false]]);
+    handedOverAt('2026-10-05 09:00');
+
+    checkIdleAt('2026-10-05 09:10');
+
+    expect(idleAlertsOf($seniorOps))->toHaveCount(1)
+        ->and(idleAlertsOf($admin))->toBe([]);
+});
+
+it('offers the Data Entry idle alerts switch only to those it goes to', function () {
+    $admin = userWithRole('Admin');
+
+    test()->actingAs($admin)->get(route('admin.settings.edit'))->assertSee('Data Entry idle alerts');
+    test()->actingAs($admin)->patch(route('admin.settings.preferences'), ['live_updates' => '1', 'data_entry_idle_alerts' => '0']);
+    expect($admin->refresh()->preference('data_entry_idle_alerts'))->toBeFalse();
+
+    $sourcing = userWithRole('Sourcing');
+    test()->actingAs($sourcing)->get(route('admin.settings.edit'))->assertDontSee('Data Entry idle alerts');
+    test()->actingAs($sourcing)->patch(route('admin.settings.preferences'), ['live_updates' => '1', 'data_entry_idle_alerts' => '0']);
+    expect($sourcing->refresh()->preferences)->toBe(['live_updates' => true]);
+});
+
 it('stays quiet while they\'ve a part running, and counts afresh from when they\'re free again', function () {
     [$morgan, $seniorOps] = idleCast();
     $first = handedOverAt('2026-10-05 09:00');

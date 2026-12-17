@@ -37,6 +37,11 @@ use Throwable;
 class UserController extends Controller implements HasMiddleware
 {
     /**
+     * How many people the Users list shows a page.
+     */
+    public const PER_PAGE = 20;
+
+    /**
      * What's said when an employee number is refused (employeeNumberRules()).
      *
      * @var array<string, string>
@@ -92,7 +97,7 @@ class UserController extends Controller implements HasMiddleware
             ->when($employeeNumber !== '', fn ($query) => $query->where('users.employee_number', 'like', $employeeNumber.'%'))
             ->when($roleId, fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->whereKey($roleId)))
             ->tap(fn ($query) => $this->sortUsers($query, $sort, $descending))
-            ->paginate(10)
+            ->paginate(self::PER_PAGE)
             ->withQueryString();
 
         return view('admin.users.index', [

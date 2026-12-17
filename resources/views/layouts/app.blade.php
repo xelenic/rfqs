@@ -65,7 +65,7 @@
                 {{-- Admin has these in a Human Resource group of their own, after
                      RFQ Management (_sidebar_admin_groups). Each is a permission
                      of its own (App\Permissions). --}}
-                @if ((auth()->user()->canViewAttendance() || auth()->user()->canViewTimeSpentReport() || auth()->user()->canViewPerformanceReports() || auth()->user()->canViewGmRejections())
+                @if ((auth()->user()->canViewAttendance() || auth()->user()->canViewTimeSpentReport() || auth()->user()->canViewPerformanceReports() || auth()->user()->canViewGmRejections() || auth()->user()->canViewGmOperationsIdle())
                     && ! (auth()->user()->hasRole('Admin') && auth()->user()->can('rfqs.view')))
                     <div class="sidebar-section-title">Reports</div>
                     @if (auth()->user()->canViewAttendance())
@@ -117,6 +117,12 @@
                     @if (auth()->user()->canViewGmRejections())
                         <a href="{{ route('admin.reports.gm-rejections') }}" class="nav-link {{ request()->routeIs('admin.reports.gm-rejections') ? 'active' : '' }}">
                             <i class="bi bi-x-octagon"></i> GM Rejections
+                        </a>
+                    @endif
+                    {{-- GMs Operations' idle time — Admin's, the General Manager's and HR Executive's. --}}
+                    @if (auth()->user()->canViewGmOperationsIdle())
+                        <a href="{{ route('admin.reports.gm-operations-idle') }}" class="nav-link {{ request()->routeIs('admin.reports.gm-operations-idle') ? 'active' : '' }}">
+                            <i class="bi bi-hourglass-split"></i> Idle Time
                         </a>
                     @endif
                 @endif

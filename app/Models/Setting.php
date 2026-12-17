@@ -511,8 +511,9 @@ class Setting extends Model
      * $from and $to — as Unix timestamps, earliest first. With $userId, each
      * day in the week that counts for them that day (weekOn()) — their own,
      * or their role's — and their own extra hours too (ExtraWorkingHour),
-     * merged in where they meet or overlap. What the countdowns tick against
-     * in the browser.
+     * merged in where they meet or overlap. Company holidays (holidays())
+     * are days off for everyone. What the countdowns tick against in the
+     * browser.
      *
      * @return array<int, array{0: int, 1: int}>
      */
@@ -527,12 +528,13 @@ class Setting extends Model
         }
 
         $weekOn = static::weeksOf($userId);
+        $holidays = static::holidays();
         $periods = [];
 
         for ($day = $from->startOfDay(); $day < $to; $day = $day->addDay()) {
             $hours = $weekOn($day->toDateString())[strtolower($day->englishDayOfWeek)];
 
-            if (! $hours['working']) {
+            if (! $hours['working'] || array_key_exists($day->toDateString(), $holidays)) {
                 continue;
             }
 
@@ -557,8 +559,9 @@ class Setting extends Model
 
     /**
      * $userId's own extra hours (ExtraWorkingHour) between $from and $to, day
-     * by day — each from the day it counts from, until it was taken away —
-     * clipped to them, as Unix timestamps. None for most people.
+     * by day — each from the day it counts from, until it was taken away,
+     * and never on a company holiday — clipped to them, as Unix timestamps.
+     * None for most people.
      *
      * @return array<int, array{0: int, 1: int}>
      */
@@ -573,11 +576,16 @@ class Setting extends Model
         $zone = static::timezone();
         $from = CarbonImmutable::instance($from)->setTimezone($zone);
         $to = CarbonImmutable::instance($to)->setTimezone($zone);
+        $holidays = static::holidays();
         $periods = [];
 
         for ($day = $from->startOfDay(); $day < $to; $day = $day->addDay()) {
             $weekday = strtolower($day->englishDayOfWeek);
             $date = $day->toDateString();
+
+            if (array_key_exists($date, $holidays)) {
+                continue;
+            }
 
             foreach ($ranges as $range) {
                 // Only from the day it counts from, and until it was taken away.
@@ -760,6 +768,7 @@ class Setting extends Model
     public static function offHoursWindows(CarbonInterface $from, int $days = 7, ?int $userId = null): array
     {
         $weekOn = static::weeksOf($userId);
+        $holidays = static::holidays();
         $first = CarbonImmutable::instance($from)->setTimezone(static::timezone())->startOfDay();
         $windows = [];
 
@@ -768,8 +777,15 @@ class Setting extends Model
             $next = $day->addDay();
             $hours = $weekOn($day->toDateString())[strtolower($day->englishDayOfWeek)];
 
+            if (array_key_exists($day->toDateString(), $holidays)) {
+                $name = $holidays[$day->toDateString()];
+                $windows[] = [$day->getTimestamp(), $next->getTimestamp(), "{$day->englishDayOfWeek} is a holiday".($name !== '' ? " ({$name})" : '').'. '.static::backOn($day, $weekOn, $holidays)];
+
+                continue;
+            }
+
             if (! $hours['working']) {
-                $windows[] = [$day->getTimestamp(), $next->getTimestamp(), "{$day->englishDayOfWeek} is a day off. ".static::backOn($day, $weekOn)];
+                $windows[] = [$day->getTimestamp(), $next->getTimestamp(), "{$day->englishDayOfWeek} is a day off. ".static::backOn($day, $weekOn, $holidays)];
 
                 continue;
             }
@@ -784,7 +800,7 @@ class Setting extends Model
                 ];
             }
 
-            $windows[] = [$day->setTimeFromTimeString($hours['end'])->getTimestamp(), $next->getTimestamp(), "Working hours are over for today — they ended at {$hours['end']}. ".static::backOn($day, $weekOn)];
+            $windows[] = [$day->setTimeFromTimeString($hours['end'])->getTimestamp(), $next->getTimestamp(), "Working hours are over for today — they ended at {$hours['end']}. ".static::backOn($day, $weekOn, $holidays)];
         }
 
         $extras = static::extraPeriodsBetween($first, $first->addDays($days), $userId);
@@ -849,17 +865,19 @@ class Setting extends Model
     /**
      * When working time — and so a started part's time — next counts after
      * $day: the next working day's start,
-     * in the week that counts that day ($weekOn, see weeksOf()).
+     * in the week that counts that day ($weekOn, see weeksOf()), skipping
+     * company holidays.
      *
      * @param  Closure(string): array<string, array{working: bool, start: string, end: string, lunch_start: ?string, lunch_end: ?string}>  $weekOn
+     * @param  array<string, string>  $holidays  holidays()
      */
-    private static function backOn(CarbonImmutable $day, Closure $weekOn): string
+    private static function backOn(CarbonImmutable $day, Closure $weekOn, array $holidays): string
     {
-        for ($ahead = 1; $ahead <= 7; $ahead++) {
+        for ($ahead = 1; $ahead <= 14; $ahead++) {
             $next = $day->addDays($ahead);
             $hours = $weekOn($next->toDateString())[strtolower($next->englishDayOfWeek)];
 
-            if ($hours['working']) {
+            if ($hours['working'] && ! array_key_exists($next->toDateString(), $holidays)) {
                 return 'Time counts again '.($ahead === 1 ? 'tomorrow' : 'on '.$next->englishDayOfWeek)." at {$hours['start']}.";
             }
         }
@@ -1069,8 +1087,10 @@ class Setting extends Model
     /**
      * The company's holidays, Settings → Monthly KPI: "Y-m-d" => what it is
      * (maybe ''), in date order. Since 2026-11-28 they're not working days on
-     * the Sourcing KPI report (Cols A and B) — nowhere else yet: countdowns
-     * and working time still go by the working hours alone.
+     * the Sourcing KPI report (Cols A and B), and since 2026-12-11 they're
+     * days off everywhere time is counted: workingPeriodsBetween() (and so
+     * every countdown, Time Spent and idle time), offHoursWindows() and
+     * extra hours.
      *
      * @return array<string, string>
      */

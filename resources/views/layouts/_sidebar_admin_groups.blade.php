@@ -156,6 +156,12 @@
                 ],
             ],
             [
+                'role' => 'GMs Operations Reports', 'badge' => [],
+                'links' => [
+                    ['label' => 'Idle Time', 'icon' => 'bi-hourglass-split', 'route' => 'admin.reports.gm-operations-idle', 'activeOn' => 'admin.reports.gm-operations-idle', 'count' => null, 'hint' => '', 'can' => auth()->user()->canViewGmOperationsIdle()],
+                ],
+            ],
+            [
                 'role' => 'RFQ Tracking', 'badge' => [],
                 'links' => [
                     ['label' => 'Tracking Sheet', 'icon' => 'bi-table', 'route' => 'admin.reports.rfq-tracking', 'activeOn' => 'admin.reports.rfq-tracking', 'count' => null, 'hint' => '', 'can' => $seesReports],

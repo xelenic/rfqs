@@ -43,6 +43,7 @@ class User extends Authenticatable
     public const PREFERENCE_DEFAULTS = [
         'live_updates' => true,
         'celebrations' => true,
+        'data_entry_idle_alerts' => true,
         'theme' => 'light',
     ];
 
@@ -442,6 +443,16 @@ class User extends Authenticatable
     public function canViewGmRejections(): bool
     {
         return $this->can('reports.gm-rejections');
+    }
+
+    /**
+     * Whether this person sees GMs Operations' idle time report. Admin's, the
+     * General Manager's and HR Executive's to begin with, as the user asked
+     * (2026-12-16).
+     */
+    public function canViewGmOperationsIdle(): bool
+    {
+        return $this->can('reports.gm-operations-idle');
     }
 
     /**

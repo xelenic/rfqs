@@ -377,6 +377,33 @@ class PerformanceReportController extends Controller
     }
 
     /**
+     * GMs Operations' idle time report (PerformanceReports::gmOperationsIdleTime()):
+     * a day, a week, a month or any dates — this month so far by default —
+     * by day, week or month (?by=), narrowed to whoever in GMs Operations is
+     * picked; a single day also lists its stretches, worked and idle. For
+     * Admin, the General Manager and HR Executive (User::canViewGmOperationsIdle()).
+     */
+    public function gmOperationsIdle(Request $request): View
+    {
+        abort_unless($request->user()->canViewGmOperationsIdle(), 403, 'Your role can\'t see the GMs Operations idle time report.');
+
+        $everyone = PerformanceReports::people('GMs Operations');
+        $people = $this->chosen($request, $everyone);
+        [$from, $to] = $this->dayRange($request, capped: false, defaultFrom: CarbonImmutable::parse(Setting::today())->startOfMonth()->toDateString());
+        $by = array_key_exists((string) $request->query('by'), PerformanceReports::IDLE_GROUPINGS) ? (string) $request->query('by') : 'day';
+
+        return view('admin.reports.performance.gm_operations_idle', [
+            'report' => (new PerformanceReports)->gmOperationsIdleTime($people, $from, $to, $by),
+            'everyone' => $everyone,
+            'chosen' => $people->pluck('id')->all(),
+            'from' => $from,
+            'to' => $to,
+            'by' => $by,
+            'operationsName' => Role::findBySlug('GMs Operations')->name ?? 'GMs Operations',
+        ]);
+    }
+
+    /**
      * The RFQ tracking sheet: every RFQ, by when it came in, with who in
      * Sourcing finalized it and whether it's open or closed — filtered by
      * date, RFQ number, WC number, priority, Sourcing member, status, and

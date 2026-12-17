@@ -1,7 +1,8 @@
 {{--
     The performance reports' tabs (Admin\PerformanceReportController), with
     Print — those the viewer can open: GM Rejections is a permission of its
-    own (User::canViewGmRejections()), and the General Manager's only one.
+    own (User::canViewGmRejections()), as is GMs Operations' Idle Time
+    (User::canViewGmOperationsIdle()) — the General Manager's only ones.
 --}}
 @php
     $reports = auth()->user()->canViewPerformanceReports() ? [
@@ -16,6 +17,10 @@
 
     if (auth()->user()->canViewGmRejections()) {
         $reports['admin.reports.gm-rejections'] = ['GM Rejections', 'bi-x-octagon'];
+    }
+
+    if (auth()->user()->canViewGmOperationsIdle()) {
+        $reports['admin.reports.gm-operations-idle'] = ['Idle Time', 'bi-hourglass-split'];
     }
 @endphp
 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 report-tabs">

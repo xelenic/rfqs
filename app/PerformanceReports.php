@@ -12,9 +12,11 @@ use App\Models\Setting;
 use App\Models\SourcingDayFigure;
 use App\Models\SourcingExpectedRfq;
 use App\Models\User;
+use App\Notifications\GmAssistantIdle;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -59,6 +61,13 @@ class PerformanceReports
      * @var array<int, string>
      */
     private const STOP_ACTIONS = ['put_on_hold', 'cancelled', 'resumed', 'reopened'];
+
+    /**
+     * How GMs Operations' idle time report groups its days (?by=).
+     *
+     * @var array<string, string>
+     */
+    public const IDLE_GROUPINGS = ['day' => 'Day', 'week' => 'Week', 'month' => 'Month'];
 
     /**
      * Everyone who holds $role — deactivated accounts too, for the work they
@@ -874,6 +883,270 @@ class PerformanceReports
 
             return [$id => $partNumbers->contains(fn (int $part) => $this->stateAt($events[$id] ?? [], $part, $now) === 'customer')];
         })->all();
+    }
+
+    /**
+     * GMs Operations' idle time report: for each of $people, each day from
+     * $from to $to that held working time for them (Setting::workingPeriodsBetween(),
+     * their own hours, company holidays off), grouped by $by (IDLE_GROUPINGS):
+     *
+     * - working: their working seconds, none on a day the approved sheet has
+     *   them on leave, less a half day's time off (Attendance::book());
+     * - active: the part of it they had a part started at GMs Operations'
+     *   step (their gm_assistant rfq_steps stretches, worked_by them);
+     * - idle: working less active, with its share of working and the longest
+     *   idle stretch (working seconds between two parts, across lunch);
+     * - submitted: their stretches they ended by submitting (ended_by_role);
+     * - alerts: the idle alerts sent about them (GmAssistantIdle), once each.
+     *
+     * Today counts up to now. With each person's figures across the range,
+     * the total, and each day's stretches, worked and idle, in order.
+     *
+     * @param  Collection<int, User>  $people
+     * @return array{rows: Collection<int, array<string, mixed>>, people: Collection<int, array<string, mixed>>, total: array<string, mixed>, timelines: Collection<int, array<string, mixed>>}
+     */
+    public function gmOperationsIdleTime(Collection $people, string $from, string $to, string $by = 'day'): array
+    {
+        $ids = $people->pluck('id')->all();
+        $zone = Setting::timezone();
+        $appZone = config('app.timezone');
+        $now = CarbonImmutable::now($zone);
+        $book = Attendance::book($ids);
+        [$rangeStart] = $this->dayBounds($from);
+        [, $rangeEnd] = $this->dayBounds($to);
+
+        $stretches = RfqStep::query()
+            ->with('rfq')
+            ->where('step', 'gm_assistant')
+            ->whereIn('worked_by', $ids)
+            ->where('started_at', '<=', $rangeEnd->setTimezone($appZone))
+            ->where(fn ($open) => $open->whereNull('ended_at')->orWhere('ended_at', '>=', $rangeStart->setTimezone($appZone)))
+            ->orderBy('started_at')
+            ->get()
+            ->groupBy('worked_by');
+
+        // One alert goes to several people: count it once, by whom and when.
+        $alerts = DatabaseNotification::query()
+            ->where('type', GmAssistantIdle::class)
+            ->whereBetween('created_at', [$rangeStart->setTimezone($appZone), $rangeEnd->setTimezone($appZone)])
+            ->get(['data', 'created_at'])
+            ->map(fn (DatabaseNotification $alert) => ['user_id' => (int) ($alert->data['gm_assistant_user_id'] ?? 0), 'at' => CarbonImmutable::instance($alert->created_at)])
+            ->unique(fn (array $alert) => $alert['user_id'].'|'.$alert['at']->format('Y-m-d H:i'))
+            ->groupBy('user_id');
+
+        $rows = collect();
+        $summaries = collect();
+        $timelines = collect();
+
+        foreach ($people as $person) {
+            $theirStretches = $stretches->get($person->id, collect());
+            $theirAlerts = $alerts->get($person->id, collect());
+            $daily = collect();
+
+            foreach (self::daysBetween($from, $to) as $day) {
+                $figures = $this->idleDay($person, $day, $theirStretches, $theirAlerts, $book, $now);
+
+                if ($figures !== null) {
+                    $daily->push($figures);
+                }
+            }
+
+            foreach ($daily->groupBy(fn (array $figures) => match ($by) {
+                'week' => CarbonImmutable::parse($figures['date'])->startOfWeek()->toDateString(),
+                'month' => substr($figures['date'], 0, 7),
+                default => $figures['date'],
+            }) as $key => $group) {
+                $rows->push(['user' => $person, 'key' => (string) $key, 'from' => $group->first()['date'], 'to' => $group->last()['date']] + $this->idleTotals($group));
+            }
+
+            if ($from === $to && $daily->isNotEmpty()) {
+                $timelines->push(['user' => $person] + $daily->first());
+            }
+
+            $summaries->push(['user' => $person] + $this->idleTotals($daily));
+        }
+
+        return [
+            'rows' => $rows,
+            'people' => $summaries,
+            'total' => $this->idleTotals($summaries),
+            'timelines' => $timelines,
+        ];
+    }
+
+    /**
+     * One day of $person's idle time report (gmOperationsIdleTime()), or null
+     * if the day held no working time for them.
+     *
+     * @param  Collection<int, RfqStep>  $stretches  theirs at GMs Operations' step
+     * @param  Collection<int, array{user_id: int, at: CarbonImmutable}>  $alerts  theirs
+     * @param  array<int, array<string, string>>  $book  Attendance::book()
+     * @return array<string, mixed>|null
+     */
+    private function idleDay(User $person, string $day, Collection $stretches, Collection $alerts, array $book, CarbonImmutable $now): ?array
+    {
+        [$start, $end] = $this->dayBounds($day);
+        $end = min($end, $now);
+        $scheduled = $end > $start ? Setting::workingPeriodsBetween($start, $end, $person->id) : [];
+
+        if ($scheduled === []) {
+            return null;
+        }
+
+        $status = Attendance::statusIn($book, $person->id, $day);
+        $onLeave = $status === Attendance::ABSENT;
+        $timeOff = Attendance::timeOffOf($status);
+        $periods = $onLeave ? [] : $this->withoutTimeOff($scheduled, $timeOff, $start);
+
+        $worked = $stretches
+            ->map(fn (RfqStep $stretch) => [
+                max($stretch->started_at->getTimestamp(), $start->getTimestamp()),
+                min(($stretch->ended_at ?? $now)->getTimestamp(), $end->getTimestamp()),
+                $stretch,
+            ])
+            ->filter(fn (array $stretch) => $stretch[0] < $stretch[1])
+            ->values();
+        $busy = $this->mergedIntervals($worked->map(fn (array $stretch) => [$stretch[0], $stretch[1]])->all());
+
+        $working = $this->overlapSeconds($periods, $start->getTimestamp(), $end->getTimestamp());
+        $active = (int) collect($busy)->sum(fn (array $interval) => $this->overlapSeconds($periods, $interval[0], $interval[1]));
+
+        // Idle stretches: the gaps between parts within the working day, as working time.
+        $gaps = [];
+
+        if ($periods !== []) {
+            $cursor = $periods[0][0];
+
+            foreach ([...$busy, [end($periods)[1], end($periods)[1]]] as [$busyFrom, $busyTo]) {
+                if ($busyFrom > $cursor && ($seconds = $this->overlapSeconds($periods, $cursor, $busyFrom)) > 0) {
+                    $gaps[] = ['kind' => 'idle', 'from' => $cursor, 'to' => min($busyFrom, end($periods)[1]), 'seconds' => $seconds];
+                }
+
+                $cursor = max($cursor, $busyTo);
+            }
+        }
+
+        $entries = collect($gaps)
+            ->merge($worked->map(fn (array $stretch) => [
+                'kind' => 'active',
+                'from' => $stretch[0],
+                'to' => $stretch[1],
+                'seconds' => $this->overlapSeconds($periods, $stretch[0], $stretch[1]),
+                'label' => $stretch[2]->rfq !== null ? $stretch[2]->rfq->partNumberLabel($stretch[2]->part_number) : 'An RFQ since removed',
+                'rfq' => $stretch[2]->rfq,
+                'part' => $stretch[2]->part_number,
+                'submitted' => $stretch[2]->ended_by_role && $stretch[2]->ended_at !== null && $stretch[2]->ended_at->getTimestamp() <= $end->getTimestamp(),
+            ]))
+            ->sortBy('from')
+            ->map(fn (array $entry) => ['from' => CarbonImmutable::createFromTimestamp($entry['from'], Setting::timezone()), 'to' => CarbonImmutable::createFromTimestamp($entry['to'], Setting::timezone())] + $entry)
+            ->values();
+
+        return [
+            'date' => $day,
+            'working' => $working,
+            'active' => $active,
+            'idle' => $working - $active,
+            'longest' => (int) collect($gaps)->max('seconds'),
+            'submitted' => $stretches->filter(fn (RfqStep $stretch) => $stretch->ended_by_role && $stretch->ended_at !== null
+                && $stretch->ended_at->between($start, $end))->count(),
+            'alerts' => $alerts->filter(fn (array $alert) => $alert['at']->between($start, $end))->count(),
+            'days' => 1,
+            'leave_days' => $onLeave ? 1 : 0,
+            'unmarked_days' => $status === Attendance::UNMARKED ? 1 : 0,
+            'time_off' => $timeOff !== null ? Attendance::timeOffLabelOf($status) : null,
+            'entries' => $entries,
+        ];
+    }
+
+    /**
+     * The idle time report's figures added up over $rows — idle's share of
+     * the working time (2 places, null with none) and the longest idle
+     * stretch of them all.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return array{working: int, active: int, idle: int, rate: ?float, longest: int, submitted: int, alerts: int, days: int, leave_days: int, unmarked_days: int}
+     */
+    private function idleTotals(Collection $rows): array
+    {
+        $working = (int) $rows->sum('working');
+        $idle = (int) $rows->sum('idle');
+
+        return [
+            'working' => $working,
+            'active' => (int) $rows->sum('active'),
+            'idle' => $idle,
+            'rate' => $working > 0 ? round($idle / $working * 100, 2) : null,
+            'longest' => (int) $rows->max('longest'),
+            'submitted' => (int) $rows->sum('submitted'),
+            'alerts' => (int) $rows->sum('alerts'),
+            'days' => (int) $rows->sum('days'),
+            'leave_days' => (int) $rows->sum('leave_days'),
+            'unmarked_days' => (int) $rows->sum('unmarked_days'),
+        ];
+    }
+
+    /**
+     * $periods (Unix timestamps) less a half day's $off ("HH:MM" to "HH:MM"
+     * on $day's date, in the working hours' time zone).
+     *
+     * @param  array<int, array{0: int, 1: int}>  $periods
+     * @param  array{start: string, end: string}|null  $off
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function withoutTimeOff(array $periods, ?array $off, CarbonImmutable $day): array
+    {
+        if ($off === null) {
+            return $periods;
+        }
+
+        $offStart = $day->setTimeFromTimeString($off['start'])->getTimestamp();
+        $offEnd = $day->setTimeFromTimeString($off['end'])->getTimestamp();
+        $left = [];
+
+        foreach ($periods as [$periodStart, $periodEnd]) {
+            foreach ([[$periodStart, min($periodEnd, $offStart)], [max($periodStart, $offEnd), $periodEnd]] as [$pieceStart, $pieceEnd]) {
+                if ($pieceStart < $pieceEnd) {
+                    $left[] = [$pieceStart, $pieceEnd];
+                }
+            }
+        }
+
+        return $left;
+    }
+
+    /**
+     * $intervals (Unix timestamps) joined where they meet or overlap,
+     * earliest first.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $intervals
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function mergedIntervals(array $intervals): array
+    {
+        usort($intervals, fn (array $one, array $other) => $one[0] <=> $other[0]);
+        $merged = [];
+
+        foreach ($intervals as [$intervalStart, $intervalEnd]) {
+            $last = count($merged) - 1;
+
+            if ($last >= 0 && $intervalStart <= $merged[$last][1]) {
+                $merged[$last][1] = max($merged[$last][1], $intervalEnd);
+            } else {
+                $merged[] = [$intervalStart, $intervalEnd];
+            }
+        }
+
+        return $merged;
+    }
+
+    /**
+     * How many seconds of $periods (Unix timestamps) fall from $from to $to.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $periods
+     */
+    private function overlapSeconds(array $periods, int $from, int $to): int
+    {
+        return (int) collect($periods)->sum(fn (array $period) => max(0, min($to, $period[1]) - max($from, $period[0])));
     }
 
     /**
