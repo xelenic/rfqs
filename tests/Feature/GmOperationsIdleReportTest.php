@@ -121,3 +121,57 @@ it('counts each idle alert once, however many people it went to', function () {
 
     expect(idleReport(userWithRole('Admin'), ['from' => '2026-12-14', 'to' => '2026-12-14'])['total']['alerts'])->toBe(1);
 });
+
+it('counts the idle time when a part was waiting and nobody had started it', function () {
+    $sachini = userWithRole('GMs Operations');
+    $sourcing = userWithRole('Sourcing');
+
+    // Reached GMs Operations at 10:30, first started at 14:00 (by anyone).
+    $waited = Rfq::factory()->create(['rfq_number' => 'RFQ1910', 'status' => 'Pending']);
+    $waited->assignees()->attach($sourcing->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 10:30'), 'gm_assistant_started_at' => idleAt('2026-12-14 14:00')]);
+    RfqStep::factory()->create(['rfq_id' => $waited->id, 'part_number' => 1, 'step' => 'gm_assistant', 'worked_by' => $sachini->id,
+        'started_at' => idleAt('2026-12-14 14:00'), 'ended_at' => idleAt('2026-12-14 15:00'), 'ended_by_role' => true]);
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 11:00', number: 'RFQ1911');
+
+    $report = idleReport(userWithRole('General Manager'), ['from' => '2026-12-14', 'to' => '2026-12-14']);
+    $day = $report['rows']->sole();
+
+    // Waiting 10:30–14:00; busy until 11:00, lunch 12:30–13:30: 11:00–12:30 and 13:30–14:00 is 2h.
+    expect([$day['idle'], $day['idle_waiting']])->toBe([27000 - 10800, 7200])
+        ->and($report['total']['waiting_rate'])->toBe(26.67)
+        ->and($report['timelines']->sole()['entries']->where('kind', 'idle')->map(fn (array $entry) => [$entry['from']->format('H:i'), $entry['waiting']])->values()->all())
+        ->toBe([['08:30', 0], ['11:00', 7200], ['15:00', 0]]);
+});
+
+it('counts no waiting time for a part still waiting on a stopped RFQ past when it stopped', function () {
+    $sachini = userWithRole('GMs Operations');
+    $held = Rfq::factory()->create(['status' => 'On Hold', 'status_changed_at' => idleAt('2026-12-14 09:30')]);
+    $held->assignees()->attach(userWithRole('Sourcing')->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 09:00')]);
+
+    expect(idleReport(userWithRole('Admin'), ['from' => '2026-12-14', 'to' => '2026-12-14'])['rows']->sole()['idle_waiting'])->toBe(1800);
+});
+
+it('lists the RFQs that waited while they were idle, and which are still waiting', function () {
+    $sachini = userWithRole('GMs Operations');
+    $sourcing = userWithRole('Sourcing');
+
+    // Waited 10:30–14:00 and was then started; she was busy until 11:00 — 2h idle while it waited.
+    $started = Rfq::factory()->create(['rfq_number' => 'RFQ1920', 'status' => 'Pending']);
+    $started->assignees()->attach($sourcing->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 10:30'), 'gm_assistant_started_at' => idleAt('2026-12-14 14:00')]);
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 11:00', number: 'RFQ1921');
+
+    // Reached the step at 16:00 and nobody has started it.
+    $waiting = Rfq::factory()->create(['rfq_number' => 'RFQ1922', 'status' => 'Pending']);
+    $waiting->assignees()->attach($sourcing->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 16:00')]);
+
+    $report = idleReport(userWithRole('Admin'), ['from' => '2026-12-14', 'to' => '2026-12-14']);
+
+    expect($report['total']['waited_rfqs'])->toBe(2)
+        ->and($report['waited']->map(fn (array $waited) => [$waited['label'], $waited['reached']->format('H:i'), $waited['left']?->format('H:i'), $waited['seconds']])->all())
+        ->toBe([['RFQ1920', '10:30', '14:00', 7200], ['RFQ1922', '16:00', null, 3600]])
+        ->and($report['timelines']->sole()['entries']->where('kind', 'idle')->map(fn (array $entry) => $entry['parts']->pluck('label')->all())->values()->all())
+        ->toBe([[], ['RFQ1920'], ['RFQ1922']]);
+
+    test()->actingAs(userWithRole('Admin'))->get(route('admin.reports.gm-operations-idle', ['from' => '2026-12-14', 'to' => '2026-12-14']))
+        ->assertSee('RFQs waiting while idle')->assertSee('RFQ1922')->assertSee('Still waiting');
+});

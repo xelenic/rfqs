@@ -896,14 +896,22 @@ class PerformanceReports
      *   step (their gm_assistant rfq_steps stretches, worked_by them);
      * - idle: working less active, with its share of working and the longest
      *   idle stretch (working seconds between two parts, across lunch);
+     * - idle_waiting: the part of idle when a part was waiting for GMs
+     *   Operations, not yet started by anyone (gmOperationsWaiting()), with
+     *   its share of working;
+     * - waited / waited_rfqs: the parts that waited while they were idle,
+     *   with that idle time, and how many RFQs those are;
      * - submitted: their stretches they ended by submitting (ended_by_role);
      * - alerts: the idle alerts sent about them (GmAssistantIdle), once each.
      *
      * Today counts up to now. With each person's figures across the range,
-     * the total, and each day's stretches, worked and idle, in order.
+     * the total, each day's stretches, worked and idle, in order (an idle
+     * one with the parts waiting in it), and waited: each part that waited
+     * while a person was idle, one line per person, with when it reached the
+     * step, when it left (null while still waiting) and their idle seconds.
      *
      * @param  Collection<int, User>  $people
-     * @return array{rows: Collection<int, array<string, mixed>>, people: Collection<int, array<string, mixed>>, total: array<string, mixed>, timelines: Collection<int, array<string, mixed>>}
+     * @return array{rows: Collection<int, array<string, mixed>>, people: Collection<int, array<string, mixed>>, total: array<string, mixed>, timelines: Collection<int, array<string, mixed>>, waited: Collection<int, array<string, mixed>>}
      */
     public function gmOperationsIdleTime(Collection $people, string $from, string $to, string $by = 'day'): array
     {
@@ -925,6 +933,15 @@ class PerformanceReports
             ->get()
             ->groupBy('worked_by');
 
+        $waitingParts = $this->gmOperationsWaitingParts($rangeStart, $rangeEnd, $now);
+        $waiting = $this->gmOperationsWaiting($waitingParts);
+        $waitedRfqs = Rfq::query()->whereIn('id', $waitingParts->pluck('rfq_id')->unique())->get()->keyBy('id');
+        $waitingParts = $waitingParts->map(fn (array $part) => $part + [
+            'key' => $part['rfq_id'].'|'.$part['part_number'],
+            'rfq' => $waitedRfqs->get($part['rfq_id']),
+            'label' => $waitedRfqs->has($part['rfq_id']) ? $waitedRfqs[$part['rfq_id']]->partNumberLabel($part['part_number']) : 'An RFQ since removed',
+        ]);
+
         // One alert goes to several people: count it once, by whom and when.
         $alerts = DatabaseNotification::query()
             ->where('type', GmAssistantIdle::class)
@@ -944,7 +961,7 @@ class PerformanceReports
             $daily = collect();
 
             foreach (self::daysBetween($from, $to) as $day) {
-                $figures = $this->idleDay($person, $day, $theirStretches, $theirAlerts, $book, $now);
+                $figures = $this->idleDay($person, $day, $theirStretches, $theirAlerts, $book, $now, $waiting, $waitingParts);
 
                 if ($figures !== null) {
                     $daily->push($figures);
@@ -966,11 +983,26 @@ class PerformanceReports
             $summaries->push(['user' => $person] + $this->idleTotals($daily));
         }
 
+        $partsByKey = $waitingParts->keyBy('key');
+        $waited = $summaries
+            ->flatMap(fn (array $summary) => collect($summary['waited'])->map(fn (int $seconds, string $key) => [
+                'user' => $summary['user'],
+                'rfq' => $partsByKey[$key]['rfq'],
+                'part' => $partsByKey[$key]['part_number'],
+                'label' => $partsByKey[$key]['label'],
+                'reached' => CarbonImmutable::createFromTimestamp($partsByKey[$key]['reached'], $zone),
+                'left' => $partsByKey[$key]['left'] !== null ? CarbonImmutable::createFromTimestamp($partsByKey[$key]['left'], $zone) : null,
+                'seconds' => $seconds,
+            ])->values())
+            ->sortBy([['reached', 'asc'], ['label', 'asc']])
+            ->values();
+
         return [
             'rows' => $rows,
             'people' => $summaries,
             'total' => $this->idleTotals($summaries),
             'timelines' => $timelines,
+            'waited' => $waited,
         ];
     }
 
@@ -981,9 +1013,11 @@ class PerformanceReports
      * @param  Collection<int, RfqStep>  $stretches  theirs at GMs Operations' step
      * @param  Collection<int, array{user_id: int, at: CarbonImmutable}>  $alerts  theirs
      * @param  array<int, array<string, string>>  $book  Attendance::book()
+     * @param  array<int, array{0: int, 1: int}>  $waiting  gmOperationsWaiting()
+     * @param  Collection<int, array<string, mixed>>  $waitingParts  gmOperationsWaitingParts(), with key and label
      * @return array<string, mixed>|null
      */
-    private function idleDay(User $person, string $day, Collection $stretches, Collection $alerts, array $book, CarbonImmutable $now): ?array
+    private function idleDay(User $person, string $day, Collection $stretches, Collection $alerts, array $book, CarbonImmutable $now, array $waiting = [], ?Collection $waitingParts = null): ?array
     {
         [$start, $end] = $this->dayBounds($day);
         $end = min($end, $now);
@@ -1010,6 +1044,16 @@ class PerformanceReports
 
         $working = $this->overlapSeconds($periods, $start->getTimestamp(), $end->getTimestamp());
         $active = (int) collect($busy)->sum(fn (array $interval) => $this->overlapSeconds($periods, $interval[0], $interval[1]));
+        $idleWhileWaiting = $this->withoutIntervals($waiting, $busy);
+        $idleWaiting = (int) collect($idleWhileWaiting)->sum(fn (array $interval) => $this->overlapSeconds($periods, max($interval[0], $start->getTimestamp()), min($interval[1], $end->getTimestamp())));
+
+        // Each part that waited while they were idle, and for how much of their working time.
+        $theDaysParts = ($waitingParts ?? collect())->filter(fn (array $part) => $part['from'] < $end->getTimestamp() && $part['to'] > $start->getTimestamp());
+        $waited = $theDaysParts
+            ->mapWithKeys(fn (array $part) => [$part['key'] => (int) collect($this->withoutIntervals([[max($part['from'], $start->getTimestamp()), min($part['to'], $end->getTimestamp())]], $busy))
+                ->sum(fn (array $interval) => $this->overlapSeconds($periods, $interval[0], $interval[1]))])
+            ->filter()
+            ->all();
 
         // Idle stretches: the gaps between parts within the working day, as working time.
         $gaps = [];
@@ -1019,7 +1063,12 @@ class PerformanceReports
 
             foreach ([...$busy, [end($periods)[1], end($periods)[1]]] as [$busyFrom, $busyTo]) {
                 if ($busyFrom > $cursor && ($seconds = $this->overlapSeconds($periods, $cursor, $busyFrom)) > 0) {
-                    $gaps[] = ['kind' => 'idle', 'from' => $cursor, 'to' => min($busyFrom, end($periods)[1]), 'seconds' => $seconds];
+                    $gapTo = min($busyFrom, end($periods)[1]);
+                    $gaps[] = ['kind' => 'idle', 'from' => $cursor, 'to' => $gapTo, 'seconds' => $seconds,
+                        'waiting' => (int) collect($idleWhileWaiting)->sum(fn (array $interval) => $this->overlapSeconds($periods, max($interval[0], $cursor), min($interval[1], $gapTo))),
+                        'parts' => $theDaysParts->filter(fn (array $part) => $this->overlapSeconds($periods, max($part['from'], $cursor), min($part['to'], $gapTo)) > 0)
+                            ->map(fn (array $part) => ['rfq' => $part['rfq'], 'part' => $part['part_number'], 'label' => $part['label']])
+                            ->values()];
                 }
 
                 $cursor = max($cursor, $busyTo);
@@ -1046,6 +1095,8 @@ class PerformanceReports
             'working' => $working,
             'active' => $active,
             'idle' => $working - $active,
+            'idle_waiting' => $idleWaiting,
+            'waited' => $waited,
             'longest' => (int) collect($gaps)->max('seconds'),
             'submitted' => $stretches->filter(fn (RfqStep $stretch) => $stretch->ended_by_role && $stretch->ended_at !== null
                 && $stretch->ended_at->between($start, $end))->count(),
@@ -1060,22 +1111,36 @@ class PerformanceReports
 
     /**
      * The idle time report's figures added up over $rows — idle's share of
-     * the working time (2 places, null with none) and the longest idle
-     * stretch of them all.
+     * the working time, and idle with work waiting's (2 places, null with
+     * none), the longest idle stretch of them all, and the parts that
+     * waited while they were idle (waited: "rfq_id|part" => idle seconds)
+     * with how many RFQs those are (waited_rfqs).
      *
      * @param  Collection<int, array<string, mixed>>  $rows
-     * @return array{working: int, active: int, idle: int, rate: ?float, longest: int, submitted: int, alerts: int, days: int, leave_days: int, unmarked_days: int}
+     * @return array{working: int, active: int, idle: int, rate: ?float, idle_waiting: int, waiting_rate: ?float, waited: array<string, int>, waited_rfqs: int, longest: int, submitted: int, alerts: int, days: int, leave_days: int, unmarked_days: int}
      */
     private function idleTotals(Collection $rows): array
     {
         $working = (int) $rows->sum('working');
         $idle = (int) $rows->sum('idle');
+        $idleWaiting = (int) $rows->sum('idle_waiting');
+        $waited = [];
+
+        foreach ($rows as $row) {
+            foreach ($row['waited'] as $key => $seconds) {
+                $waited[$key] = ($waited[$key] ?? 0) + $seconds;
+            }
+        }
 
         return [
             'working' => $working,
             'active' => (int) $rows->sum('active'),
             'idle' => $idle,
             'rate' => $working > 0 ? round($idle / $working * 100, 2) : null,
+            'idle_waiting' => $idleWaiting,
+            'waiting_rate' => $working > 0 ? round($idleWaiting / $working * 100, 2) : null,
+            'waited' => $waited,
+            'waited_rfqs' => collect(array_keys($waited))->map(fn (string $key) => strtok($key, '|'))->unique()->count(),
             'longest' => (int) $rows->max('longest'),
             'submitted' => (int) $rows->sum('submitted'),
             'alerts' => (int) $rows->sum('alerts'),
@@ -1083,6 +1148,128 @@ class PerformanceReports
             'leave_days' => (int) $rows->sum('leave_days'),
             'unmarked_days' => (int) $rows->sum('unmarked_days'),
         ];
+    }
+
+    /**
+     * When, from $from to $to, at least one part was waiting for GMs
+     * Operations with nobody started on it — as Unix timestamp intervals,
+     * joined (gmOperationsWaitingParts(), merged).
+     *
+     * @param  Collection<int, array<string, mixed>>  $parts  gmOperationsWaitingParts()
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function gmOperationsWaiting(Collection $parts): array
+    {
+        return $this->mergedIntervals($parts->map(fn (array $part) => [$part['from'], $part['to']])->all());
+    }
+
+    /**
+     * Each part that was waiting for GMs Operations with nobody started on
+     * it, from $from to $to, with when (Unix timestamps, cut to the dates and
+     * now). Past waiting isn't logged, so it's rebuilt from each part's own
+     * columns: it waited from when it reached the step (the Head of Business
+     * Development's approval, or a later resume or return before it was
+     * started, as Rfq::gmAssistantWaitingSince() reads it) to its first
+     * Start (its first gm_assistant stretch, or gm_assistant_started_at),
+     * else its Submit, else being stopped (the part's or the RFQ's status
+     * change), else now. Only each part's latest round is known: an earlier
+     * round's wait, before a return, is lost. reached and left are uncut;
+     * left is null while it's still waiting.
+     *
+     * @return Collection<int, array{rfq_id: int, part_number: int, from: int, to: int, reached: int, left: ?int}>
+     */
+    private function gmOperationsWaitingParts(CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $now): Collection
+    {
+        $appZone = config('app.timezone');
+        $parts = DB::table('rfq_user')
+            ->join('rfqs', 'rfqs.id', '=', 'rfq_user.rfq_id')
+            ->whereNotNull('rfq_user.head_of_bd_approved_at')
+            ->where('rfq_user.head_of_bd_approved_at', '<=', $to->setTimezone($appZone))
+            ->get([
+                'rfq_user.rfq_id', 'rfq_user.part_number', 'rfq_user.status as part_status', 'rfq_user.status_changed_at as part_status_changed_at',
+                'rfq_user.head_of_bd_approved_at', 'rfq_user.gm_assistant_started_at', 'rfq_user.gm_assistant_completed_at',
+                'rfqs.status as rfq_status', 'rfqs.status_changed_at as rfq_status_changed_at', 'rfqs.rejected_at',
+            ]);
+
+        if ($parts->isEmpty()) {
+            return collect();
+        }
+
+        $starts = RfqStep::query()
+            ->where('step', 'gm_assistant')
+            ->whereIn('rfq_id', $parts->pluck('rfq_id')->unique())
+            ->get(['rfq_id', 'part_number', 'started_at'])
+            ->groupBy(fn (RfqStep $stretch) => $stretch->rfq_id.'|'.$stretch->part_number);
+        $at = fn (?string $time) => $time !== null ? CarbonImmutable::parse($time, $appZone)->getTimestamp() : null;
+        $waits = collect();
+
+        foreach ($parts as $part) {
+            $arrived = $at($part->head_of_bd_approved_at);
+            $firstStart = collect([
+                ...$starts->get($part->rfq_id.'|'.$part->part_number, collect())->map(fn (RfqStep $stretch) => $stretch->started_at->getTimestamp()),
+                $at($part->gm_assistant_started_at),
+            ])->filter(fn (?int $time) => $time !== null && $time >= $arrived)->min();
+
+            $stillWaiting = $firstStart === null && $part->gm_assistant_completed_at === null
+                && $part->part_status === null && $part->rfq_status === 'Pending';
+            $left = $firstStart ?? $at($part->gm_assistant_completed_at) ?? match (true) {
+                $part->part_status !== null => $at($part->part_status_changed_at),
+                $part->rfq_status !== 'Pending' => $at($part->rfq_status_changed_at),
+                default => $now->getTimestamp(),
+            };
+
+            if ($left === null) {
+                continue;
+            }
+
+            // Waiting again from a later resume or return, if it came before it left.
+            $arrived = collect([$arrived, $at($part->part_status === null ? $part->part_status_changed_at : null), $at($part->rejected_at)])
+                ->filter(fn (?int $time) => $time !== null && $time < $left)
+                ->max();
+            $waitFrom = max($arrived, $from->getTimestamp());
+            $waitTo = min($left, $to->getTimestamp(), $now->getTimestamp());
+
+            if ($waitFrom < $waitTo) {
+                $waits->push(['rfq_id' => (int) $part->rfq_id, 'part_number' => (int) $part->part_number, 'from' => $waitFrom, 'to' => $waitTo,
+                    'reached' => $arrived, 'left' => $stillWaiting ? null : $left]);
+            }
+        }
+
+        return $waits;
+    }
+
+    /**
+     * $intervals (Unix timestamps, joined) less every one of $remove (joined).
+     *
+     * @param  array<int, array{0: int, 1: int}>  $intervals
+     * @param  array<int, array{0: int, 1: int}>  $remove
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function withoutIntervals(array $intervals, array $remove): array
+    {
+        $left = [];
+
+        foreach ($intervals as [$intervalStart, $intervalEnd]) {
+            $cursor = $intervalStart;
+
+            foreach ($remove as [$removeStart, $removeEnd]) {
+                if ($removeEnd <= $cursor || $removeStart >= $intervalEnd) {
+                    continue;
+                }
+
+                if ($removeStart > $cursor) {
+                    $left[] = [$cursor, $removeStart];
+                }
+
+                $cursor = max($cursor, $removeEnd);
+            }
+
+            if ($cursor < $intervalEnd) {
+                $left[] = [$cursor, $intervalEnd];
+            }
+        }
+
+        return $left;
     }
 
     /**

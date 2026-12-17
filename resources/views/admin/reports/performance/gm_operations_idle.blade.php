@@ -2,11 +2,12 @@
     GMs Operations' idle time report (see Admin\PerformanceReportController::
     gmOperationsIdle(), App\PerformanceReports::gmOperationsIdleTime()): each
     person's working time, the part of it they had a part started, and the
-    rest — idle — by day, week or month over the dates picked. A single day
-    also lists its stretches, worked and idle, in order. For Admin, the
-    General Manager and HR Executive (User::canViewGmOperationsIdle()).
+    rest — idle, and how much of that had parts waiting — by day, week or month over the dates picked,
+    and which RFQs waited while they were idle. A single day also lists its
+    stretches, worked and idle, in order. For Admin, the General Manager and
+    HR Executive (User::canViewGmOperationsIdle()).
 
-    Expects: $report (rows, people, total, timelines), $everyone, $chosen,
+    Expects: $report (rows, people, total, timelines, waited), $everyone, $chosen,
     $from, $to, $by, $operationsName (what the role is called now).
 --}}
 @extends('layouts.app')
@@ -27,6 +28,16 @@
         };
         $total = $report['total'];
         $manyPeople = $report['people']->count() > 1;
+        $waitedPending = $report['waited']->filter(fn (array $waited) => $waited['rfq']?->status === 'Pending')->pluck('rfq.id')->unique()->count();
+        $rfqLink = function (?\App\Models\Rfq $rfq, int $part, string $label): string {
+            if ($rfq === null) {
+                return '<span class="text-muted-soft">'.e($label).'</span>';
+            }
+
+            return auth()->user()->can('rfqs.view')
+                ? '<a href="'.e($rfq->detailsUrl($part)).'" class="fw-semibold">'.e($label).'</a>'
+                : '<span class="fw-semibold">'.e($label).'</span>';
+        };
     @endphp
 
     <div class="card mb-3">
@@ -58,6 +69,8 @@
             ['Working time', $duration($total['working']), trans_choice('1 working day|:count working days', $total['days'], ['count' => number_format($total['days'])]).($total['leave_days'] > 0 ? ', '.trans_choice('1 on leave|:count on leave', $total['leave_days'], ['count' => $total['leave_days']]) : ''), 'bi-clock', 'primary'],
             ['Active time', $duration($total['active']), 'With a part started', 'bi-play-circle', 'success'],
             ['Idle time', $duration($total['idle']), $total['working'] > 0 ? $rate($total['rate']).' of working time' : 'No working time in these dates', 'bi-hourglass-split', 'danger'],
+            ['Idle with work waiting', $duration($total['idle_waiting']), $total['working'] > 0 ? $rate($total['waiting_rate']).' of working time' : 'No working time in these dates', 'bi-inbox', 'danger'],
+            ['RFQs waiting while idle', number_format($total['waited_rfqs']), number_format($waitedPending).' still pending', 'bi-list-check', 'danger'],
             ['Longest idle stretch', $duration($total['longest']), 'Between two parts, in working time', 'bi-pause-circle', 'warning'],
             ['Parts submitted', number_format($total['submitted']), trans_choice('1 idle alert sent|:count idle alerts sent', $total['alerts'], ['count' => number_format($total['alerts'])]), 'bi-send-check', 'info'],
         ] as [$figureLabel, $figure, $figureCaption, $figureIcon, $figureTone])
@@ -98,6 +111,7 @@
                         <th class="text-end">Active time</th>
                         <th class="text-end">Idle time</th>
                         <th class="text-end">Idle %</th>
+                        <th class="text-end">Idle with work waiting</th>
                         <th class="text-end">Longest idle stretch</th>
                         <th class="text-end">Parts submitted</th>
                         <th class="text-end">Idle alerts</th>
@@ -125,13 +139,14 @@
                             <td class="text-end">{{ $duration($row['active']) }}</td>
                             <td class="text-end fw-semibold">{{ $duration($row['idle']) }}</td>
                             <td class="text-end">{{ $rate($row['rate']) }}</td>
+                            <td class="text-end fw-semibold">{{ $duration($row['idle_waiting']) }}</td>
                             <td class="text-end">{{ $row['longest'] > 0 ? $duration($row['longest']) : '—' }}</td>
                             <td class="text-end">{{ number_format($row['submitted']) }}</td>
                             <td class="text-end">{{ number_format($row['alerts']) }}</td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $manyPeople ? 9 : 8 }}" class="text-center text-muted-soft py-4">No working time in these dates.</td>
+                            <td colspan="{{ $manyPeople ? 10 : 9 }}" class="text-center text-muted-soft py-4">No working time in these dates.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -145,6 +160,7 @@
                                     <td class="text-end">{{ $duration($person['active']) }}</td>
                                     <td class="text-end">{{ $duration($person['idle']) }}</td>
                                     <td class="text-end">{{ $rate($person['rate']) }}</td>
+                                    <td class="text-end">{{ $duration($person['idle_waiting']) }}</td>
                                     <td class="text-end">{{ $person['longest'] > 0 ? $duration($person['longest']) : '—' }}</td>
                                     <td class="text-end">{{ number_format($person['submitted']) }}</td>
                                     <td class="text-end">{{ number_format($person['alerts']) }}</td>
@@ -157,12 +173,70 @@
                             <td class="text-end">{{ $duration($total['active']) }}</td>
                             <td class="text-end">{{ $duration($total['idle']) }}</td>
                             <td class="text-end">{{ $rate($total['rate']) }}</td>
+                            <td class="text-end">{{ $duration($total['idle_waiting']) }}</td>
                             <td class="text-end">{{ $total['longest'] > 0 ? $duration($total['longest']) : '—' }}</td>
                             <td class="text-end">{{ number_format($total['submitted']) }}</td>
                             <td class="text-end">{{ number_format($total['alerts']) }}</td>
                         </tr>
                     </tfoot>
                 @endif
+            </table>
+        </div>
+    </div>
+
+    {{-- The RFQs that waited at the step while they were idle. --}}
+    <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span>RFQs waiting while idle</span>
+            <span class="text-muted-soft small">
+                {{ trans_choice('1 RFQ|:count RFQs', $total['waited_rfqs'], ['count' => number_format($total['waited_rfqs'])]) }},
+                {{ number_format($waitedPending) }} still pending
+            </span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 report-table">
+                <thead>
+                    <tr>
+                        @if ($manyPeople)
+                            <th>Name</th>
+                        @endif
+                        <th>RFQ</th>
+                        <th>Reached {{ $operationsName }}</th>
+                        <th>Waited until</th>
+                        <th class="text-end">Idle while it waited</th>
+                        <th>Status now</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($report['waited'] as $waited)
+                        <tr>
+                            @if ($manyPeople)
+                                <td class="fw-semibold">{{ $waited['user']->name }}</td>
+                            @endif
+                            <td>{!! $rfqLink($waited['rfq'], $waited['part'], $waited['label']) !!}</td>
+                            <td class="text-nowrap">{{ $waited['reached']->format('M d, Y g:i A') }}</td>
+                            <td class="text-nowrap">
+                                @if ($waited['left'] !== null)
+                                    {{ $waited['left']->format('M d, Y g:i A') }}
+                                @else
+                                    <span class="badge badge-soft-danger">Still waiting</span>
+                                @endif
+                            </td>
+                            <td class="text-end">{{ $duration($waited['seconds']) }}</td>
+                            <td>
+                                @if ($waited['rfq'] !== null)
+                                    <span class="badge {{ $waited['rfq']->statusBadgeClass() }}">{{ $waited['rfq']->statusLabel() }}</span>
+                                @else
+                                    —
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="{{ $manyPeople ? 6 : 5 }}" class="text-center text-muted-soft py-4">No RFQs waited while they were idle in these dates.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
             </table>
         </div>
     </div>
@@ -194,6 +268,17 @@
                                 <td>
                                     @if ($entry['kind'] === 'idle')
                                         <span class="badge badge-soft-danger">Idle</span>
+                                        @if ($entry['waiting'] > 0)
+                                            <span class="text-muted-soft small">· {{ $entry['waiting'] === $entry['seconds'] ? 'work waiting throughout' : 'work waiting for '.$duration($entry['waiting']) }}</span>
+                                        @endif
+                                        @if ($entry['parts']->isNotEmpty())
+                                            <div class="small">
+                                                <span class="text-muted-soft">Waiting:</span>
+                                                @foreach ($entry['parts'] as $waitingPart)
+                                                    {!! $rfqLink($waitingPart['rfq'], $waitingPart['part'], $waitingPart['label']) !!}@if (! $loop->last), @endif
+                                                @endforeach
+                                            </div>
+                                        @endif
                                     @else
                                         <span class="badge badge-soft-success">Working</span>
                                         @if ($entry['rfq'] !== null)
@@ -227,6 +312,8 @@
         "Working time: each person's own working hours (lunch, days off and company holidays left out), less a day on leave or a half day's time off. Today counts up to now.",
         "Active time: the working time they had a part started at {$operationsName}' step, from Start to Submit, Pause or being sent back.",
         'Idle time: working time less active time. Idle % is idle time ÷ working time × 100.',
+        "Idle with work waiting: the idle time when at least one part was waiting at {$operationsName}' step and nobody had started it yet — from when it reached the step (approved by the Head of Business Development, or resumed or returned there) to its first Start. Only a part's latest round is known, so a wait before it was returned isn't counted.",
+        "RFQs waiting while idle: each RFQ with a part waiting at {$operationsName}' step, not yet started, during some of their idle working time, and how much. Still pending means the RFQ as a whole isn't finished yet.",
         'Longest idle stretch: the most working time between one part and the next on a single day.',
         "Parts submitted: the parts they submitted to the General Manager.",
         'Idle alerts: the alerts sent to Senior Operations and Admin because parts were waiting and nothing was started.',
