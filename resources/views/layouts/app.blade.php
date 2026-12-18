@@ -6,6 +6,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    @include('layouts._favicon')
     {{-- Live updates (public/js/live.js): the data's version this page was built
          from, where to ask whether it has moved on, and how often. Left out for
          anyone who has turned them off on their Settings page — the script then
