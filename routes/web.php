@@ -179,6 +179,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::get('rfqs/suggest', [RfqController::class, 'suggest'])->name('rfqs.suggest');
     Route::resource('rfqs', RfqController::class)->except(['create', 'edit', 'destroy']);
     Route::post('rfqs/{rfq}/comments', [RfqCommentController::class, 'store'])->name('rfqs.comments.store');
+    Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::get('notifications/{notification}', [NotificationController::class, 'open'])->name('notifications.open');
     Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::get('messages', [MessageController::class, 'index'])->name('messages.index');

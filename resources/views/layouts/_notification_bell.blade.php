@@ -8,7 +8,9 @@
     what's new as a toast, the count in the tab's title, and (once allowed,
     "Desktop alerts") a desktop notification while the tab's in the background.
     Whatever's unread that they haven't been shown yet pops up as the page
-    opens too, once (data-user keys what this browser has shown them).
+    opens too, once (data-user keys what this browser has shown them). Show
+    more, at the foot, opens the whole list on a page of its own
+    (admin.notifications.index).
 --}}
 @php
     ['items' => $bellItems, 'unread' => $unreadCount] = auth()->user()->bellItems();
@@ -39,18 +41,15 @@
         </div>
         <div class="notification-menu-items">
             @forelse ($bellItems as $item)
-                <a href="{{ $item['url'] }}" @class(['notification-item', 'is-unread' => $item['unread'], 'is-message' => $item['kind'] === 'message'])>
-                    <i class="bi {{ $item['icon'] }} notification-item-icon" aria-hidden="true"></i>
-                    <span class="notification-item-body">
-                        <span class="notification-item-text">{{ $item['text'] }}</span>
-                        <span class="notification-item-time" title="{{ $item['at']->copy()->setTimezone(\App\Models\Setting::timezone())->format('M d, Y g:i A') }}">
-                            {{ $item['at']->toBusinessTimezone()->format('M d, Y g:i A') }} &middot; {{ $item['note'] }}
-                        </span>
-                    </span>
-                </a>
+                @include('layouts._notification_item', ['item' => $item])
             @empty
                 <div class="notification-empty">No alerts or messages yet.</div>
             @endforelse
         </div>
+        @if ($bellItems->isNotEmpty())
+            <a href="{{ route('admin.notifications.index') }}" class="notification-menu-foot">
+                Show more <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </a>
+        @endif
     </div>
 </div>

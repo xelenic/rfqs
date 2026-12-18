@@ -5776,6 +5776,34 @@ a.pipeline-label:hover {
   font-size: 0.72rem;
 }
 
+.notification-menu-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.55rem 0.9rem;
+  border-top: 1px solid var(--rfq-border);
+  color: var(--rfq-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.notification-menu-foot:hover {
+  background: var(--rfq-primary-soft);
+  color: var(--rfq-primary);
+}
+
+/* The full list (admin/notifications/index): the bell's lines, roomier. */
+.notification-page .notification-item {
+  padding: 0.8rem 1.1rem;
+  font-size: 0.9rem;
+}
+
+.notification-page .notification-item-time {
+  font-size: 0.78rem;
+}
+
 .notification-empty {
   padding: 1.25rem 0.9rem;
   color: var(--rfq-text-muted);
