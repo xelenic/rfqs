@@ -3402,6 +3402,92 @@ function rfqmsBoot() {
         });
     });
 
+    // A person's day as a timeline (users/_day_timeline): how wide an hour is,
+    // kept from one day and person to the next; where it's scrolled to, kept
+    // through a live refresh; a block and its line in the log picking each
+    // other; and, today, the playhead and whatever's running moving on.
+    clearInterval(window.__rfqmsDayTimer);
+    var dayTimeline = document.querySelector('.js-day-timeline');
+    if (dayTimeline) {
+        var dayForm = dayTimeline.querySelector('.js-day-form');
+        dayForm.querySelector('input[type="date"]').addEventListener('change', function (event) {
+            if (event.target.value && event.target.checkValidity()) dayForm.requestSubmit();
+        });
+    }
+
+    var dayScroll = dayTimeline && dayTimeline.querySelector('.day-timeline-scroll');
+    if (dayScroll) {
+        var DAY_ZOOMS = [40, 60, 120, 240, 480, 960, 1920];
+        var dayKey = dayTimeline.dataset.person + '|' + dayTimeline.dataset.day;
+        var dayHour = 120;
+        try { dayHour = Number(window.localStorage.getItem('rfqms.day-zoom')) || 120; } catch (e) { /* as it opens */ }
+        if (DAY_ZOOMS.indexOf(dayHour) === -1) dayHour = 120;
+
+        // Widens an hour to $width, keeping the moment in the middle there.
+        var zoomDay = function (width) {
+            var middle = (dayScroll.scrollLeft + dayScroll.clientWidth / 2) / dayHour;
+            dayHour = width;
+            dayTimeline.style.setProperty('--hour', width + 'px');
+            dayTimeline.classList.toggle('is-fine', width >= 240);
+            dayTimeline.querySelector('[data-zoom="out"]').disabled = width === DAY_ZOOMS[0];
+            dayTimeline.querySelector('[data-zoom="in"]').disabled = width === DAY_ZOOMS[DAY_ZOOMS.length - 1];
+            dayScroll.scrollLeft = middle * width - dayScroll.clientWidth / 2;
+        };
+
+        // Where it was, after a live refresh; else half an hour before the day begins.
+        var placeDay = function () {
+            var kept = window.__rfqmsDayScroll;
+            dayScroll.scrollLeft = kept && kept.key === dayKey ? kept.left : (Number(dayTimeline.dataset.focus) - 0.5) * dayHour;
+        };
+
+        zoomDay(dayHour);
+        placeDay();
+        // Hidden behind another tab it has no width to scroll: placed once it's shown.
+        var dayTab = document.querySelector('[data-user-tab="activity"]');
+        if (dayTab) dayTab.addEventListener('shown.bs.tab', placeDay, { once: true });
+        dayScroll.addEventListener('scroll', function () {
+            if (dayScroll.clientWidth) window.__rfqmsDayScroll = { key: dayKey, left: dayScroll.scrollLeft };
+        }, { passive: true });
+
+        dayTimeline.querySelectorAll('[data-zoom]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                var next = DAY_ZOOMS[DAY_ZOOMS.indexOf(dayHour) + (button.dataset.zoom === 'in' ? 1 : -1)];
+                if (!next) return;
+                zoomDay(next);
+                try { window.localStorage.setItem('rfqms.day-zoom', String(next)); } catch (e) { /* this page only */ }
+            });
+        });
+
+        dayTimeline.querySelectorAll('[data-entry]').forEach(function (picked) {
+            picked.addEventListener('click', function (event) {
+                if (event.target.closest('a')) return;
+
+                dayTimeline.querySelectorAll('[data-entry]').forEach(function (entry) {
+                    entry.classList.toggle('is-picked', entry.dataset.entry === picked.dataset.entry);
+                });
+                var isLine = picked.tagName === 'TR';
+                var other = dayTimeline.querySelector((isLine ? '.day-timeline-scroll ' : 'tr') + '[data-entry="' + picked.dataset.entry + '"]');
+                if (!other) return;
+                if (isLine) {
+                    dayScroll.scrollLeft = other.offsetLeft - Math.max(40, (dayScroll.clientWidth - other.offsetWidth) / 2);
+                } else {
+                    other.scrollIntoView({ block: 'nearest' });
+                }
+            });
+        });
+
+        if (dayTimeline.dataset.now) {
+            var dayShownAt = Date.now();
+            window.__rfqmsDayTimer = setInterval(function () {
+                var now = Math.min(Number(dayTimeline.dataset.now) + (Date.now() - dayShownAt) / 3600000, 24);
+                dayTimeline.querySelector('.day-now').style.setProperty('--at', now);
+                dayTimeline.querySelectorAll('.day-block.is-running').forEach(function (block) {
+                    block.style.setProperty('--len', now - Number(block.style.getPropertyValue('--at')));
+                });
+            }, 30000);
+        }
+    }
+
     // On a narrow screen the tabs are a row that scrolls: bring the open one
     // into view, so it's plain which one you're on.
     var settingsTabs = document.querySelector('.settings-tabs');

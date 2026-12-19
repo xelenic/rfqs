@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\DayTimeline;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\JobCategory;
@@ -167,6 +168,7 @@ class UserController extends Controller implements HasMiddleware
             'work' => $this->workOf($user, $isTracked),
             'partsInHand' => $this->partsInHand($user),
             'activity' => $this->activityOf($user),
+            ...$this->dayOf($request, $user),
             'attendance' => $isTracked ? $this->recentAttendanceOf($user) : null,
             'timeOff' => $isTracked ? $this->timeOffOf($user) : null,
             ...$this->hoursOf($user),
@@ -329,6 +331,29 @@ class UserController extends Controller implements HasMiddleware
                 ->filter())
             ->sortBy(fn (array $item) => $item['since']?->getTimestamp() ?? 0)
             ->values();
+    }
+
+    /**
+     * The day of theirs their Recent activity shows as a timeline
+     * (App\DayTimeline) — the one asked for (?day=), today by default and
+     * never a later one — and, when nothing was done on it, the last day
+     * before it something was.
+     *
+     * @return array{dayTimeline: array<string, mixed>, lastActiveDay: ?string}
+     */
+    private function dayOf(Request $request, User $user): array
+    {
+        $today = Setting::today();
+        $asked = $request->query('day');
+        $day = is_string($asked) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $asked, $date) === 1 && checkdate((int) $date[2], (int) $date[3], (int) $date[1])
+            ? min($asked, $today)
+            : $today;
+        $timeline = DayTimeline::for($user, $day);
+
+        return [
+            'dayTimeline' => $timeline,
+            'lastActiveDay' => $timeline['entries']->isEmpty() ? DayTimeline::lastActiveDay($user, $day) : null,
+        ];
     }
 
     /**

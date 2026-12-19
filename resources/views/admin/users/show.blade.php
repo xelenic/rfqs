@@ -418,9 +418,12 @@
             </div>
         @endisset
 
-        {{-- What they've done lately. --}}
+        {{-- A day of theirs on RFQs, as a timeline, then what they've done
+             lately on any. --}}
         <div class="tab-pane fade {{ $activeTab === 'activity' ? 'show active' : '' }}" id="user-pane-activity" role="tabpanel" aria-labelledby="user-tab-activity" tabindex="0">
+            @include('admin.users._day_timeline')
             <div class="card mb-4">
+                <div class="card-header">Latest, on any day</div>
                 <div class="card-body">
                     @forelse ($activity as $event)
                         @php $eventAt = $event['at']->copy()->setTimezone($timezone); @endphp
