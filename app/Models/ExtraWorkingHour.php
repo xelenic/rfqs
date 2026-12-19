@@ -108,6 +108,24 @@ class ExtraWorkingHour extends Model
     }
 
     /**
+     * The ones that share time with $start–$end ("H:i") on any of $days —
+     * one that ends just as the other starts doesn't.
+     *
+     * @param  Builder<self>  $query
+     * @param  array<int, string>  $days
+     */
+    public function scopeOverlapping(Builder $query, array $days, string $start, string $end): void
+    {
+        $query->where('start', '<', $end)
+            ->where('end', '>', $start)
+            ->where(function (Builder $query) use ($days): void {
+                foreach ($days as $day) {
+                    $query->orWhereJsonContains('days', $day);
+                }
+            });
+    }
+
+    /**
      * Whose time it is.
      */
     public function user(): BelongsTo

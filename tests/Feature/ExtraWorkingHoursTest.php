@@ -191,6 +191,39 @@ it('refuses extra hours that don\'t make sense, and keeps them to an Admin', fun
     'not someone whose time is tracked' => [['user_id' => 999999], 'user_id', 'Extra hours are for Sourcing, Data Entry and GM Assistant people.'],
 ]);
 
+it('refuses extra hours that overlap ones the person already has', function (array $input) {
+    $riley = userWithRole('Sourcing');
+    $riley->update(['name' => 'Riley Chen']);
+    worksExtra($riley, state: ['days' => ['monday', 'tuesday']]);
+
+    test()->actingAs(userWithRole('Admin'))->post(route('admin.settings.extra-hours.store'), $input + [
+        'user_id' => $riley->id, 'days' => ['tuesday', 'friday'], 'start' => '19:30', 'end' => '20:30', 'starts_on' => '2026-10-05',
+    ])->assertSessionHasErrorsIn('extra_hours', ['start' => 'Riley Chen already has extra hours then: Mon, Tue, 19:00–20:00. Remove those first, or pick hours that don\'t overlap.']);
+
+    expect(ExtraWorkingHour::query()->count())->toBe(1);
+})->with([
+    'part of the same time' => [[]],
+    'the very same hours' => [['start' => '19:00', 'end' => '20:00']],
+    'inside them' => [['start' => '19:15', 'end' => '19:45']],
+    'around them' => [['start' => '18:00', 'end' => '21:00']],
+]);
+
+it('takes extra hours that only meet, are on other days, are someone else\'s or replace removed ones', function (array $input, array $state, bool $someoneElses) {
+    $riley = userWithRole('Sourcing');
+    worksExtra($someoneElses ? userWithRole('Sourcing') : $riley, state: $state + ['days' => ['monday']]);
+
+    test()->actingAs(userWithRole('Admin'))->post(route('admin.settings.extra-hours.store'), $input + [
+        'user_id' => $riley->id, 'days' => ['monday'], 'start' => '19:30', 'end' => '20:30', 'starts_on' => '2026-10-05',
+    ])->assertSessionHasNoErrors();
+
+    expect(ExtraWorkingHour::query()->count())->toBe(2);
+})->with([
+    'starts as they end' => [['start' => '20:00', 'end' => '21:00'], [], false],
+    'other days' => [['days' => ['tuesday']], [], false],
+    'someone else\'s' => [[], [], true],
+    'removed ones' => [[], ['ended_at' => '2026-10-05 00:00:00'], false],
+]);
+
 it('keeps people\'s working hours to an Admin', function () {
     $riley = userWithRole('Sourcing');
 

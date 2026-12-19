@@ -9,8 +9,8 @@ use App\Models\Rfq;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
-use App\Notifications\DataEntryIdle;
 use App\Models\WorkingSchedule;
+use App\Notifications\DataEntryIdle;
 use App\RfqDataEraser;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator as ValidatorInstance;
 use Illuminate\View\View;
 
@@ -760,7 +761,9 @@ class SettingsController extends Controller
      * working hours — on the days picked, from one time to a later one that
      * day, counting from the day given (today, or earlier for time already
      * worked that way). For the people whose time is tracked
-     * (AttendanceSheet::people()). See ExtraWorkingHour.
+     * (AttendanceSheet::people()). Refused when it overlaps one of theirs
+     * that still counts: the two would count as one longer range. See
+     * ExtraWorkingHour.
      */
     public function storeExtraHours(Request $request): RedirectResponse
     {
@@ -785,6 +788,19 @@ class SettingsController extends Controller
             'starts_on.required' => 'Give the day it counts from.',
             'starts_on.date_format' => 'Give the day it counts from, like 2026-10-12.',
         ]);
+
+        $overlapping = ExtraWorkingHour::query()->current()
+            ->where('user_id', (int) $validated['user_id'])
+            ->overlapping($validated['days'], $validated['start'], $validated['end'])
+            ->with('user')
+            ->orderBy('start')
+            ->first();
+
+        if ($overlapping !== null) {
+            throw ValidationException::withMessages([
+                'start' => "{$overlapping->user->name} already has extra hours then: {$overlapping->daysLabel()}, {$overlapping->start}–{$overlapping->end}. Remove those first, or pick hours that don't overlap.",
+            ])->errorBag('extra_hours');
+        }
 
         $range = ExtraWorkingHour::query()->create([
             'user_id' => (int) $validated['user_id'],
