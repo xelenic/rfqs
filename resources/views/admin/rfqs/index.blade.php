@@ -511,6 +511,8 @@
                  Head of Business Development once every part has been approved.
                  Rejecting sends it back to Senior Operations' own
                  assignment/split step, to redo it. An RFQ kept whole is one row.
+                 Sourcing Done is when Sourcing finalized the part, as on the
+                 timeline, not when they handed it to Data Entry.
                  See RfqController::index() ($scopedToSeniorOpsReview),
                  Rfq::approveSeniorOpsPart() / rejectPartToStage(). --}}
             <div class="table-responsive">
@@ -537,7 +539,7 @@
                                     <td>{{ $rfq->subject }}</td>
                                     <td><span class="badge {{ $rfq->priorityBadgeClass() }}">{{ $rfq->priorityLabel() }}</span></td>
                                     <td>{{ $assignee->name }}</td>
-                                    <td class="text-muted-soft">{{ $assignee->pivot->completed_at->toBusinessTimezone()->format('M d, Y g:i A') }}</td>
+                                    <td class="text-muted-soft">{{ $assignee->pivot->finalized_at->toBusinessTimezone()->format('M d, Y g:i A') }}</td>
                                     <td class="text-muted-soft">
                                         {{ $assignee->pivot->data_entry_completed_at->toBusinessTimezone()->format('M d, Y g:i A') }}
                                         @if ($dataEntryNames->has($assignee->pivot->data_entry_completed_by) || $assignee->pivot->data_entry_entries !== null)

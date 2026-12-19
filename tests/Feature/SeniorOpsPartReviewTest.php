@@ -57,6 +57,22 @@ it('lists a part as its own row as soon as it is through Sourcing and Data Entry
         ->not->toContain('rfq-part-row');
 });
 
+it('shows when Sourcing finalized the part as Sourcing Done, not when they handed it to Data Entry', function () {
+    [$rfq, $ops] = splitWithPartOneThrough();
+    DB::table('rfq_user')->where('rfq_id', $rfq->id)->where('part_number', 1)->update([
+        'completed_at' => '2026-12-16 10:47:54',
+        'data_entry_completed_at' => '2026-12-17 05:17:31',
+        'finalized_at' => '2026-12-18 05:37:55',
+    ]);
+
+    $part = $rfq->fresh()->assignees->firstWhere('pivot.part_number', 1)->pivot;
+    $shown = fn ($at) => $at->toBusinessTimezone()->format('M d, Y g:i A');
+
+    test()->actingAs($ops)->get(reviewUrl())->assertOk()
+        ->assertSeeInOrder(['Sourcing Done', $shown($part->finalized_at), $shown($part->data_entry_completed_at)])
+        ->assertDontSee($shown($part->completed_at));
+});
+
 it('lists each ready part of an RFQ separately, leaving out the ones with Sourcing, Data Entry or already approved', function () {
     [$ops, $dataEntry, $riley] = [userWithRole('HBDs Operations'), userWithRole('Data Entry'), userWithRole('Sourcing')];
 
