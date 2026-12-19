@@ -4013,12 +4013,14 @@ class Rfq extends Model
      * other steps' each round on its own. A day its worker was absent doesn't
      * count (Attendance). Overdue when a task's past its target now — the
      * dashboards' Overdue — and exceeded when that, or anything finished
-     * late. Null if no timed step has had it. Expects steps to be loaded, or
-     * loads them.
+     * late. Null if no timed step has had it. $book is Attendance::book(),
+     * loaded for this RFQ's people if not given. Expects steps to be loaded,
+     * or loads them.
      *
+     * @param  array<int, array<string, string>>|null  $book
      * @return array{running: list<array{step: string, part: ?int, seconds: int, target: int, remaining: int, state: string}>, late: array<string, array{rounds: int, late_by: int}>, on_time: int, overdue: bool, exceeded: bool}|null in seconds
      */
-    public function deadlines(?CarbonInterface $now = null): ?array
+    public function deadlines(?CarbonInterface $now = null, ?array $book = null): ?array
     {
         $timed = $this->steps->filter(fn (RfqStep $stretch) => array_key_exists($stretch->step, RfqStep::LABELS))->values();
 
@@ -4027,7 +4029,7 @@ class Rfq extends Model
         }
 
         $now ??= now();
-        $book = Attendance::book($timed->pluck('worked_by'));
+        $book ??= Attendance::book($timed->pluck('worked_by'));
         $taken = fn (Collection $stretches) => (int) $stretches->sum(fn (RfqStep $stretch) => $stretch->secondsExcludingAbsence($book, $now));
         $states = ['overdue', 'due_soon', 'on_track'];
 
@@ -4092,11 +4094,13 @@ class Rfq extends Model
      */
     public static function idsWithAStepFinishedLate(?CarbonInterface $now = null): array
     {
+        $book = Attendance::book();
+
         return static::query()
             ->whereHas('steps', fn (Builder $steps) => $steps->where('ended_by_role', true))
             ->with(['steps', 'assignees'])
             ->get()
-            ->filter(fn (self $rfq) => $rfq->deadlines($now)['late'] !== [])
+            ->filter(fn (self $rfq) => $rfq->deadlines($now, $book)['late'] !== [])
             ->modelKeys();
     }
 
@@ -4188,6 +4192,7 @@ class Rfq extends Model
             $stretches = $this->steps->filter(fn (RfqStep $step) => in_array($step->step, $roleSteps, true)
                 && ($part === null || $step->part_number === $part));
             $splits = $stretches->mapWithKeys(fn (RfqStep $step) => [$step->id => $step->secondsByAttendance($book, $now)]);
+            $outOfHours = $stretches->filter(fn (RfqStep $step) => $step->isOutOfHoursWork());
 
             $partSeconds = $stretches->groupBy('part_number')
                 ->map(fn ($partStretches) => $partStretches->sum(fn (RfqStep $step) => $splits[$step->id]['present']))
@@ -4206,8 +4211,8 @@ class Rfq extends Model
                 'awaiting' => (int) $splits->sum('unmarked'),
                 'absent' => (int) $splits->sum('absent'),
                 'elapsed' => (int) $stretches->sum(fn (RfqStep $step) => $step->elapsedSeconds($now)),
-                'out_of_hours' => (int) $stretches->sum(fn (RfqStep $step) => $step->outOfHoursSeconds()),
-                'out_of_hours_count' => $stretches->filter(fn (RfqStep $step) => $step->isOutOfHoursWork())->count(),
+                'out_of_hours' => (int) $outOfHours->sum(fn (RfqStep $step) => $step->outOfHoursSeconds()),
+                'out_of_hours_count' => $outOfHours->count(),
                 'rounds' => $rounds->count(),
                 'reworks' => $rounds->count() - $rounds->pluck('part_number')->unique()->count(),
                 'ongoing' => $stretches->contains(fn (RfqStep $step) => $step->ended_at === null),

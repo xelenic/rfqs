@@ -6,6 +6,8 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
 use Database\Factories\SettingFactory;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -274,7 +276,7 @@ class Setting extends Model
             static::query()->updateOrCreate(['key' => $key], ['value' => $value]);
         }
 
-        Cache::forget(self::CACHE_KEY);
+        Cache::memo()->forget(self::CACHE_KEY);
     }
 
     /**
@@ -307,7 +309,11 @@ class Setting extends Model
      */
     public static function workingHours(): array
     {
-        return static::weekFrom(json_decode((string) static::get('working_hours'), true));
+        static $read = [];
+        $saved = (string) static::get('working_hours');
+
+        // Asked for with every stretch of time counted: read once per saved value.
+        return ($read = isset($read[$saved]) ? $read : [$saved => static::weekFrom(json_decode($saved, true))])[$saved];
     }
 
     /**
@@ -473,9 +479,11 @@ class Setting extends Model
      */
     public static function timezone(): string
     {
+        static $known = null;
+        $known ??= array_flip(timezone_identifiers_list());
         $saved = static::get('timezone');
 
-        return in_array($saved, timezone_identifiers_list(), true) ? $saved : self::DEFAULT_TIMEZONE;
+        return $saved !== null && isset($known[$saved]) ? $saved : self::DEFAULT_TIMEZONE;
     }
 
     /**
@@ -530,11 +538,15 @@ class Setting extends Model
         $weekOn = static::weeksOf($userId);
         $holidays = static::holidays();
         $periods = [];
+        $fromTime = $from->getTimestamp();
+        $toTime = $to->getTimestamp();
+        $lastDate = $to->toDateString();
 
-        for ($day = $from->startOfDay(); $day < $to; $day = $day->addDay()) {
-            $hours = $weekOn($day->toDateString())[strtolower($day->englishDayOfWeek)];
+        for ($date = $from->toDateString(); $date <= $lastDate; $date = $nextDate) {
+            [$weekday, $nextDate] = static::dayAfter($date);
+            $hours = $weekOn($date)[$weekday];
 
-            if (! $hours['working'] || array_key_exists($day->toDateString(), $holidays)) {
+            if (! $hours['working'] || array_key_exists($date, $holidays)) {
                 continue;
             }
 
@@ -543,11 +555,11 @@ class Setting extends Model
                 : [[$hours['start'], $hours['end']]];
 
             foreach ($dayPeriods as [$periodStart, $periodEnd]) {
-                $start = max($from, $day->setTimeFromTimeString($periodStart));
-                $end = min($to, $day->setTimeFromTimeString($periodEnd));
+                $start = max($fromTime, static::timestampAt($date, $periodStart, $zone));
+                $end = min($toTime, static::timestampAt($date, $periodEnd, $zone));
 
                 if ($end > $start) {
-                    $periods[] = [$start->getTimestamp(), $end->getTimestamp()];
+                    $periods[] = [$start, $end];
                 }
             }
         }
@@ -555,6 +567,36 @@ class Setting extends Model
         $extras = static::extraPeriodsBetween($from, $to, $userId);
 
         return $extras === [] ? $periods : static::mergedPeriods([...$periods, ...$extras]);
+    }
+
+    /**
+     * The moment $time ("HH:MM") is on $date ("Y-m-d") in $zone, as a Unix
+     * timestamp. Kept once worked out — it never changes, and the reports
+     * count thousands of stretches over the same days.
+     */
+    private static function timestampAt(string $date, string $time, string $zone): int
+    {
+        static $known = [];
+
+        return $known[$zone][$date][$time] ??= (new DateTimeImmutable("{$date} {$time}", new DateTimeZone($zone)))->getTimestamp();
+    }
+
+    /**
+     * $date's ("Y-m-d") day of the week, as in WEEKDAYS, and the date after
+     * it. Kept once worked out, as timestampAt() is.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function dayAfter(string $date): array
+    {
+        static $known = [];
+
+        if (! isset($known[$date])) {
+            $day = new DateTimeImmutable($date, new DateTimeZone('UTC'));
+            $known[$date] = [strtolower($day->format('l')), $day->modify('+1 day')->format('Y-m-d')];
+        }
+
+        return $known[$date];
     }
 
     /**
@@ -732,19 +774,19 @@ class Setting extends Model
     public static function workingSecondsWithHalfDaysOff(CarbonInterface $from, CarbonInterface $to, ?int $userId = null): array
     {
         $zone = static::timezone();
+        $timezone = new DateTimeZone($zone);
         $halves = static::halfDayOff();
         $days = [];
 
         foreach (static::workingPeriodsBetween($from, $to, $userId) as [$periodStart, $periodEnd]) {
-            $day = CarbonImmutable::createFromTimestamp($periodStart, $zone);
-            $date = $day->toDateString();
+            $date = (new DateTimeImmutable('@'.$periodStart))->setTimezone($timezone)->format('Y-m-d');
 
             $days[$date] ??= ['all' => 0, 'morning' => 0, 'afternoon' => 0];
             $days[$date]['all'] += $periodEnd - $periodStart;
 
             foreach ($halves as $half => $off) {
-                $offStart = $day->setTimeFromTimeString($off['start'])->getTimestamp();
-                $offEnd = $day->setTimeFromTimeString($off['end'])->getTimestamp();
+                $offStart = static::timestampAt($date, $off['start'], $zone);
+                $offEnd = static::timestampAt($date, $off['end'], $zone);
 
                 $days[$date][$half] += max(0, min($periodEnd, $offEnd) - max($periodStart, $offStart));
             }
@@ -1096,13 +1138,20 @@ class Setting extends Model
      */
     public static function holidays(): array
     {
-        $saved = json_decode((string) static::get('holidays'), true);
+        static $read = [];
+        $json = (string) static::get('holidays');
 
-        return collect(is_array($saved) ? $saved : [])
-            ->filter(fn (mixed $name, mixed $day) => is_string($day) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) === 1)
-            ->map(fn (mixed $name) => is_string($name) ? $name : '')
-            ->sortKeys()
-            ->all();
+        if (! isset($read[$json])) {
+            $saved = json_decode($json, true);
+
+            $read = [$json => collect(is_array($saved) ? $saved : [])
+                ->filter(fn (mixed $name, mixed $day) => is_string($day) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) === 1)
+                ->map(fn (mixed $name) => is_string($name) ? $name : '')
+                ->sortKeys()
+                ->all()];
+        }
+
+        return $read[$json];
     }
 
     /**
@@ -1419,6 +1468,6 @@ class Setting extends Model
      */
     private static function stored(): array
     {
-        return Cache::rememberForever(self::CACHE_KEY, fn () => static::query()->pluck('value', 'key')->all());
+        return Cache::memo()->rememberForever(self::CACHE_KEY, fn () => static::query()->pluck('value', 'key')->all());
     }
 }

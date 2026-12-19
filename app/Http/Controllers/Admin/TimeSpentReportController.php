@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Attendance;
 use App\Models\Rfq;
 use App\Models\RfqStep;
 use App\Models\User;
@@ -49,6 +50,8 @@ class TimeSpentReportController extends Controller
         $search = $request->string('search')->trim()->toString();
 
         $now = now();
+        // Everyone's attendance, read once rather than for each RFQ.
+        $book = Attendance::book();
 
         // Every RFQ the search leaves, with its time and deadline — the tabs
         // need them worked out, so the list is paged after rather than by the
@@ -64,8 +67,8 @@ class TimeSpentReportController extends Controller
             ->get()
             ->map(fn (Rfq $rfq) => [
                 'rfq' => $rfq,
-                'time' => $rfq->timeSpent($now),
-                'deadline' => $rfq->deadlines($now),
+                'time' => $rfq->timeSpent($now, $book),
+                'deadline' => $rfq->deadlines($now, $book),
             ]);
 
         $tabs = collect(self::TABS)->map(fn (string $label, string $key) => [
@@ -90,7 +93,7 @@ class TimeSpentReportController extends Controller
         return view('admin.reports.time_spent', [
             'rfqs' => $rfqs,
             'times' => $pageRows->mapWithKeys(fn (array $row) => [$row['rfq']->id => $row['time']]),
-            'breakdowns' => $pageRows->mapWithKeys(fn (array $row) => [$row['rfq']->id => $row['rfq']->timeBreakdown($now, null, $names)]),
+            'breakdowns' => $pageRows->mapWithKeys(fn (array $row) => [$row['rfq']->id => $row['rfq']->timeBreakdown($now, $book, $names)]),
             'deadlines' => $pageRows->mapWithKeys(fn (array $row) => [$row['rfq']->id => $row['deadline']]),
             'averages' => $this->averages($listed->pluck('time')),
             'outOfHours' => [

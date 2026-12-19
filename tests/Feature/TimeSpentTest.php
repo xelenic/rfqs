@@ -5,6 +5,7 @@ use App\Models\RfqStep;
 use App\Models\Setting;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 
@@ -611,4 +612,39 @@ it('opens the report to Senior Operations, without the Admin-only link to the wo
 
     test()->actingAs(userWithRole('Admin'))->get(route('admin.reports.time-spent'))->assertOk()
         ->assertSee(route('admin.settings.edit', ['tab' => 'working-hours']));
+});
+
+it('reads the attendance once for the whole report, however many RFQs it lists', function () {
+    $admin = userWithRole('Admin');
+    $riley = userWithRole('Sourcing');
+    $attendanceReads = function () use ($admin): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        test()->actingAs($admin)->get(route('admin.reports.time-spent', ['tab' => 'all']))->assertOk();
+        DB::disableQueryLog();
+
+        return collect(DB::getQueryLog())->filter(fn (array $query) => str_contains($query['query'], 'attendance_sheets'))->count();
+    };
+    $handedOver = function () use ($riley): void {
+        splitAmong(Rfq::factory()->create(), [1 => $riley])->completeSourcingPart(1);
+    };
+
+    $handedOver();
+    $withOne = $attendanceReads();
+
+    foreach (range(1, 4) as $more) {
+        $handedOver();
+    }
+
+    expect($attendanceReads())->toBe($withOne);
+});
+
+it('counts by the working hours as just saved, though they are kept for the request', function () {
+    expect(Setting::workingMinutesBetween(colombo('2026-10-05 08:00'), colombo('2026-10-05 10:00')))->toBe(90);
+
+    $week = Setting::workingHours();
+    $week['monday']['start'] = '09:00';
+    Setting::putWorkingHours($week);
+
+    expect(Setting::workingMinutesBetween(colombo('2026-10-05 08:00'), colombo('2026-10-05 10:00')))->toBe(60);
 });

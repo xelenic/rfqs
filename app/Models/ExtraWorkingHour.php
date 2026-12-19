@@ -53,8 +53,8 @@ class ExtraWorkingHour extends Model
 
     protected static function booted(): void
     {
-        static::saved(fn () => Cache::forget(self::CACHE_KEY));
-        static::deleted(fn () => Cache::forget(self::CACHE_KEY));
+        static::saved(fn () => Cache::memo()->forget(self::CACHE_KEY));
+        static::deleted(fn () => Cache::memo()->forget(self::CACHE_KEY));
     }
 
     /**
@@ -65,7 +65,7 @@ class ExtraWorkingHour extends Model
      */
     public static function byUser(): array
     {
-        return Cache::rememberForever(self::CACHE_KEY, fn () => static::query()
+        return Cache::memo()->rememberForever(self::CACHE_KEY, fn () => static::query()
             ->orderBy('start')
             ->get(['user_id', 'days', 'start', 'end', 'starts_on', 'ended_at'])
             ->groupBy('user_id')

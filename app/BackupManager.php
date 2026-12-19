@@ -358,7 +358,7 @@ final class BackupManager
         }
 
         // Cached settings, permissions and the like were the old data's.
-        Cache::flush();
+        Cache::memo()->flush();
         LiveVersion::bump();
 
         return ['tables' => count($restorable), 'rows' => $rows, 'files' => $files, 'safety' => $safety['name']];

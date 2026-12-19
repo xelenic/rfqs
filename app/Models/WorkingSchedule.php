@@ -87,7 +87,7 @@ class WorkingSchedule extends Model
 
     public static function forgetCached(): void
     {
-        Cache::forget(self::CACHE_KEY);
+        Cache::memo()->forget(self::CACHE_KEY);
     }
 
     /**
@@ -100,7 +100,7 @@ class WorkingSchedule extends Model
      */
     public static function cached(): array
     {
-        return Cache::rememberForever(self::CACHE_KEY, function () {
+        return Cache::memo()->rememberForever(self::CACHE_KEY, function () {
             $rows = static::query()->orderBy('starts_on')->orderBy('id')->get();
             $versions = fn (Collection $group) => $group->map(fn (self $version) => [
                 'week' => Setting::weekFrom($version->week),
