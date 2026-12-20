@@ -495,7 +495,7 @@
             $deIsPaused => ['Paused: '.$assignee->pivot->data_entry_pause_reason, 'Since '.$assignee->pivot->data_entry_paused_at->toBusinessTimezone()->format('M d, Y g:i A')],
             $deIsRunning => ['Working on it', 'Started '.$assignee->pivot->data_entry_started_at->toBusinessTimezone()->format('M d, Y g:i A')],
             $deIsReturned => ['Returned — rework needed'],
-            $deIsReturnedBySourcing => ['Returned by Sourcing'],
+            $deIsReturnedBySourcing => [$assignee->pivot->isRejectedBySourcing() ? 'Rejected by Sourcing' : 'Returned by Sourcing'],
             $sourcingDone => ['Awaiting Start'],
             default => ['Awaiting Sourcing'],
         };
@@ -655,6 +655,7 @@
                     'returnTo' => 'show',
                     'finalizeLabel' => 'Finalize'.($rfq->isSplit() ? ' P'.$finalizablePart->pivot->part_number : ''),
                     'returnLabel' => 'Return '.($rfq->isSplit() ? 'P'.$finalizablePart->pivot->part_number.' ' : '').'to Data Entry',
+                    'rejectLabel' => 'Reject'.($rfq->isSplit() ? ' P'.$finalizablePart->pivot->part_number : ''),
                 ])
             @endforeach
             @if ($canApproveSeniorOpsReview)
@@ -1128,7 +1129,7 @@
                                                     @elseif ($tabDeIsReturned)
                                                         <span class="badge bg-danger-subtle text-danger-emphasis">Returned — rework needed</span>
                                                     @elseif ($tabAssignee->pivot->data_entry_returned_at !== null)
-                                                        <span class="badge bg-danger-subtle text-danger-emphasis">Returned by Sourcing</span>
+                                                        <span class="badge bg-danger-subtle text-danger-emphasis">{{ $tabAssignee->pivot->isRejectedBySourcing() ? 'Rejected by Sourcing' : 'Returned by Sourcing' }}</span>
                                                     @elseif ($tabAssignee->pivot->completed_at !== null)
                                                         <span class="badge bg-secondary-subtle text-secondary-emphasis">Awaiting review</span>
                                                     @else

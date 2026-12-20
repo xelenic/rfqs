@@ -219,7 +219,7 @@ class Rfq extends Model
      * - Senior Operations, from their second review: Business Development,
      *   Sourcing, Data Entry.
      * - Sourcing, on a part still with them: Senior Operations — and, from
-     *   Finalize, Data Entry (returnToDataEntry(), not a reject).
+     *   Finalize, Data Entry, as a Return or a Reject (returnToDataEntry()).
      * - Data Entry, on a part with them: Sourcing (returnSourcingPart(), not
      *   a reject).
      * - The Head of Business Development: Business Development, Senior
@@ -2504,9 +2504,15 @@ class Rfq extends Model
      * clicks it (Admin can, on their behalf). Idempotent — a part that isn't
      * waiting on its member's Finalize is left alone.
      *
+     * $asReject — a Reject rather than a Return: there's an error in what
+     * Data Entry entered. The same send-back, but it's on their Rejected page
+     * (part_rejected_*) rather than their queue, and it's kept for good, with
+     * who had done the Data Entry (RfqReturn, from 'finalize') — what the Data
+     * Entry Rejections report counts (PerformanceReports::dataEntryRejections()).
+     *
      * Caller is responsible for verifying who's returning it.
      */
-    public function returnToDataEntry(int $part, string $reason): void
+    public function returnToDataEntry(int $part, string $reason, bool $asReject = false): void
     {
         if (! $this->partAwaitsFinalize($part)) {
             return;
@@ -2516,18 +2522,53 @@ class Rfq extends Model
         // Whoever did its Data Entry — it's back with them.
         $dataEntry = $this->dataEntryPeopleOf(collect([$assignee]));
 
-        $this->assignees()->wherePivot('part_number', $part)->updateExistingPivot($assignee->id, self::CLEARED_PART_REJECTION + self::CLEARED_PENDING_REASON + [
-            'data_entry_completed_at' => null,
-            'data_entry_completed_by' => null,
-            'data_entry_started_at' => null,
-            'data_entry_started_by' => null,
-            'data_entry_paused_at' => null,
-            'data_entry_pause_reason' => null,
-            'data_entry_pause_reference' => null,
-            'data_entry_returned_at' => now(),
-            'data_entry_return_reason' => $reason,
-        ]);
+        $rejection = $asReject ? [
+            'part_rejected_to' => 'data_entry',
+            'part_rejected_from' => 'finalize',
+            'part_rejected_by' => $assignee->id,
+            'part_rejected_at' => now(),
+            'part_reject_reason' => $reason,
+            'part_reject_is_return' => false,
+        ] : self::CLEARED_PART_REJECTION;
+
+        $sentBack = DB::transaction(function () use ($part, $reason, $asReject, $assignee, $rejection): bool {
+            // Only while it's still waiting — a second request at the same
+            // moment finds it sent back, and leaves it be.
+            $waiting = DB::table('rfq_user')
+                ->where('rfq_id', $this->id)
+                ->where('part_number', $part)
+                ->whereNotNull('data_entry_completed_at')
+                ->whereNull('finalized_at')
+                ->lockForUpdate()
+                ->first(['id']);
+
+            if ($waiting === null) {
+                return false;
+            }
+
+            if ($asReject) {
+                $this->recordReturn('finalize', 'data_entry', $assignee, $reason, $part);
+            }
+
+            $this->assignees()->wherePivot('part_number', $part)->updateExistingPivot($assignee->id, $rejection + self::CLEARED_PENDING_REASON + [
+                'data_entry_completed_at' => null,
+                'data_entry_completed_by' => null,
+                'data_entry_started_at' => null,
+                'data_entry_started_by' => null,
+                'data_entry_paused_at' => null,
+                'data_entry_pause_reason' => null,
+                'data_entry_pause_reference' => null,
+                'data_entry_returned_at' => now(),
+                'data_entry_return_reason' => $reason,
+            ]);
+
+            return true;
+        });
         $this->load('assignees');
+
+        if (! $sentBack) {
+            return;
+        }
 
         if ($this->data_entry_completed_at !== null) {
             $this->update([
@@ -2536,11 +2577,11 @@ class Rfq extends Model
             ]);
         }
 
-        $comment = $this->postActionComment($assignee, 'returned_to_data_entry', $reason, $this->partContext($part));
+        $comment = $this->postActionComment($assignee, 'returned_to_data_entry', $reason, $this->partContext($part) + ($asReject ? ['rejected' => true] : []));
 
         $this->syncSteps();
 
-        TaskMessages::send($this, $assignee, $dataEntry, "Returned {$this->partNumberLabel($part)} to you in Data Entry", $reason, $comment);
+        TaskMessages::send($this, $assignee, $dataEntry, ($asReject ? 'Rejected' : 'Returned')." {$this->partNumberLabel($part)} to you in Data Entry", $reason, $comment);
     }
 
     /**
@@ -2945,7 +2986,7 @@ class Rfq extends Model
         // of it part by part (returnSourcingPart()).
         $tell = $targetStage === 'sourcing' ? collect() : $this->peopleAtStage($targetStage);
 
-        $this->recordReturn($fromStage, $targetStage, $rejectedBy, isReturn: $asReturn);
+        $this->recordReturn($fromStage, $targetStage, $rejectedBy, $reason, isReturn: $asReturn);
 
         $columns = array_fill_keys(self::markerColumnsFrom($targetStage), null);
 
@@ -3034,7 +3075,7 @@ class Rfq extends Model
         $tell = $targetStage === 'sourcing' ? collect() : $this->peopleAtStage($targetStage, $part);
 
         if ($this->assigneeForPart($part)) {
-            $this->recordReturn($fromStage, $targetStage, $rejectedBy, $part, $asReturn);
+            $this->recordReturn($fromStage, $targetStage, $rejectedBy, $reason, $part, $asReturn);
         }
 
         if (in_array($targetStage, ['business_development', 'operations'], true)) {
@@ -3103,7 +3144,7 @@ class Rfq extends Model
 
     /**
      * The part's own rejection record cleared (part_rejected_*) — merged into
-     * a co-worker's send-back of it (returnSourcingPart(), returnToDataEntry()),
+     * a co-worker's Return of it (returnSourcingPart(), returnToDataEntry()),
      * which isn't a rejection: it goes on the step's Returns, or its queue,
      * not its Rejected page.
      *
@@ -3166,10 +3207,10 @@ class Rfq extends Model
      * Saves what's about to be sent back from $fromStage to $targetStage —
      * $part, or every part not yet closed — as it is now, with the RFQ's own
      * workflow columns: one RfqReturn per part, a whole-RFQ reject's sharing
-     * a batch, each saying whether it was a Return rather than a Reject
+     * a batch, each with why and whether it was a Return rather than a Reject
      * ($isReturn, RETURNABLE_STAGES). What forwardBack() restores.
      */
-    private function recordReturn(string $fromStage, string $targetStage, User $returnedBy, ?int $part = null, bool $isReturn = false): void
+    private function recordReturn(string $fromStage, string $targetStage, User $returnedBy, string $reason, ?int $part = null, bool $isReturn = false): void
     {
         $rfqBefore = (array) DB::table('rfqs')->where('id', $this->id)->first(self::RETURN_RFQ_COLUMNS);
         $batch = (string) Str::uuid();
@@ -3187,6 +3228,7 @@ class Rfq extends Model
                 'from_stage' => $fromStage,
                 'target_stage' => $targetStage,
                 'is_return' => $isReturn,
+                'reason' => $reason,
                 'returned_by' => $returnedBy->id,
                 'part_before' => collect((array) $row)->except(['id', 'rfq_id', 'user_id', 'part_number'])->all(),
                 'rfq_before' => $rfqBefore,
@@ -4528,7 +4570,7 @@ class Rfq extends Model
                     break;
 
                 default:
-                    $row['title'] = 'Returned to Data Entry';
+                    $row['title'] = $comment->isDataEntryRejection() ? 'Rejected to Data Entry' : 'Returned to Data Entry';
             }
 
             $entries[] = ['sort' => $comment->created_at, 'row' => $row];
@@ -5721,7 +5763,8 @@ class Rfq extends Model
 
     /**
      * How many parts are on Data Entry's Rejected page — rejected back to
-     * them by a reviewer and not yet sent on — of those for $userId (given
+     * them by their Sourcing member at Finalize, or by a reviewer, and not
+     * yet sent on — of those for $userId (given
      * to them by name, or to anyone in Data Entry; null: everyone's, Admin's
      * view). What the badge on their sidebar's Rejected link counts.
      */

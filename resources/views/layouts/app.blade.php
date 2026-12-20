@@ -107,6 +107,7 @@
                             'admin.reports.sourcing-kpi' => ['Sourcing KPI', 'bi-speedometer2'],
                             'admin.reports.marketing' => ['Marketing', 'bi-megaphone'],
                             'admin.reports.data-entry-daily' => ['Data Entry Daily', 'bi-keyboard'],
+                            'admin.reports.data-entry-rejections' => ['Data Entry Rejections', 'bi-x-octagon'],
                             'admin.reports.rfq-tracking' => ['RFQ Tracking Sheet', 'bi-table'],
                         ] as $reportRoute => [$reportLabel, $reportIcon])
                             <a href="{{ route($reportRoute) }}" class="nav-link {{ request()->routeIs($reportRoute, $reportRoute.'.*') ? 'active' : '' }}">

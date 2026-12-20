@@ -427,7 +427,8 @@ class User extends Authenticatable
     /**
      * Whether this person sees the performance reports
      * (Admin\PerformanceReportController): Sourcing's daily, summary and
-     * monthly reports, Data Entry's daily report and the RFQ tracking sheet.
+     * monthly reports, Data Entry's daily and rejections reports and the RFQ
+     * tracking sheet.
      */
     public function canViewPerformanceReports(): bool
     {

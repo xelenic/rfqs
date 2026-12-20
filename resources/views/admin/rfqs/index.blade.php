@@ -154,7 +154,7 @@
                  and the tab is kept in the address (?tab=). See
                  RfqController::index() ($dataEntryTab). --}}
             {{-- Their Rejected page ($onRejectedPage) is the Ready table alone,
-                 with just the parts a reviewer rejected back to them — which
+                 with just the parts Sourcing (at Finalize) or a reviewer rejected back to them — which
                  are on it, and only it, till they send them on. Their Returns
                  page ($onDataEntryReturnsPage) is the same, for the parts the
                  Head of Business Development or the General Manager Returned. --}}
@@ -230,9 +230,9 @@
                                                         {{ trans_choice('1 line item to add|:count line items to add', $assignee->pivot->line_items_to_add, ['count' => number_format($assignee->pivot->line_items_to_add)]) }}
                                                     </div>
                                                 @endif
-                                                {{-- Rejected back to them by a reviewer — or its Sourcing
-                                                     member sent it back instead of finalizing it
-                                                     (Rfq::returnToDataEntry()). --}}
+                                                {{-- Rejected back to them, by its Sourcing member or a
+                                                     reviewer — or its Sourcing member returned it instead
+                                                     of finalizing it (Rfq::returnToDataEntry()). --}}
                                                 @if ($deSentBackPage)
                                                     @include('admin.rfqs._rejected_note', ['assignment' => $assignee->pivot])
                                                 @elseif ($assignee->pivot->data_entry_returned_at)
@@ -1567,19 +1567,22 @@
                                         @endif
                                     </td>
                                     <td class="text-muted-soft">{{ $myAssignment->pivot->created_at?->toBusinessTimezone()->format('M d, Y g:i A') ?? '—' }}</td>
-                                    <td class="text-end text-nowrap">
-                                        {{-- Why it's still pending (_pending_reason_modal). --}}
-                                        @if ($rfq->canGivePendingReason(auth()->user(), $myPart))
-                                            @include('admin.rfqs._pending_reason_button', ['rfq' => $rfq, 'part' => $myPart, 'label' => 'Pending reason'])
-                                        @endif
-                                        @if (! $iHaveCompletedMyPart)
-                                            @if (auth()->user()->canSendSourcingPartsBackToSeniorOps())
-                                                @include('admin.rfqs._complete_button', ['rfq' => $rfq, 'part' => $myPart, 'kind' => 'sourcing_to_ops'])
+                                    <td class="text-end">
+                                        {{-- The buttons wrap, not their words, so Finalize stays in view. --}}
+                                        <div class="d-flex flex-wrap justify-content-end gap-1 text-nowrap">
+                                            {{-- Why it's still pending (_pending_reason_modal). --}}
+                                            @if ($rfq->canGivePendingReason(auth()->user(), $myPart))
+                                                @include('admin.rfqs._pending_reason_button', ['rfq' => $rfq, 'part' => $myPart, 'label' => 'Pending reason'])
                                             @endif
-                                            @include('admin.rfqs._complete_button', ['rfq' => $rfq, 'part' => $myPart])
-                                        @elseif ($rfq->partAwaitsFinalize($myPart))
-                                            @include('admin.rfqs._finalize_actions', ['rfq' => $rfq, 'part' => $myPart])
-                                        @endif
+                                            @if (! $iHaveCompletedMyPart)
+                                                @if (auth()->user()->canSendSourcingPartsBackToSeniorOps())
+                                                    @include('admin.rfqs._complete_button', ['rfq' => $rfq, 'part' => $myPart, 'kind' => 'sourcing_to_ops'])
+                                                @endif
+                                                @include('admin.rfqs._complete_button', ['rfq' => $rfq, 'part' => $myPart])
+                                            @elseif ($rfq->partAwaitsFinalize($myPart))
+                                                @include('admin.rfqs._finalize_actions', ['rfq' => $rfq, 'part' => $myPart])
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach

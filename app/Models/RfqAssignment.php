@@ -79,9 +79,10 @@ class RfqAssignment extends Pivot
     }
 
     /**
-     * Whether a reviewer's Reject last sent this part back to $stage — what
-     * puts it on that step's Rejected page while it's waiting there, rather
-     * than on the step's own queue or its Returns (a co-worker's send-back
+     * Whether a Reject last sent this part back to $stage — a reviewer's, or
+     * to Data Entry its Sourcing member's at Finalize (isRejectedBySourcing())
+     * — what puts it on that step's Rejected page while it's waiting there,
+     * rather than on the step's own queue or its Returns (a co-worker's Return
      * clears it: Rfq::returnSourcingPart(), returnToDataEntry()). Not a
      * reviewer's Return (part_reject_is_return), which is on its Returns
      * (isReturnedTo()).
@@ -89,6 +90,15 @@ class RfqAssignment extends Pivot
     public function isRejectedTo(string $stage): bool
     {
         return $this->part_rejected_to === $stage && ! $this->part_reject_is_return;
+    }
+
+    /**
+     * Whether its Sourcing member rejected this part to Data Entry at Finalize
+     * (Rfq::returnToDataEntry() with $asReject), and it's still there.
+     */
+    public function isRejectedBySourcing(): bool
+    {
+        return $this->data_entry_returned_at !== null && $this->part_rejected_from === 'finalize' && $this->isRejectedTo('data_entry');
     }
 
     /**

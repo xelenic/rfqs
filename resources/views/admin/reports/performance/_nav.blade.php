@@ -9,6 +9,7 @@
         'admin.reports.sourcing-daily' => ['Sourcing · Daily', 'bi-calendar-day'],
         'admin.reports.sourcing-summary' => ['Sourcing · Summary', 'bi-clipboard-data'],
         'admin.reports.data-entry-daily' => ['Data Entry · Daily', 'bi-keyboard'],
+        'admin.reports.data-entry-rejections' => ['Data Entry · Rejections', 'bi-x-octagon'],
         'admin.reports.sourcing-monthly' => ['Sourcing · Monthly', 'bi-calendar3'],
         'admin.reports.sourcing-kpi' => ['Sourcing · KPI', 'bi-speedometer2'],
         'admin.reports.marketing' => ['Marketing', 'bi-megaphone'],

@@ -119,12 +119,12 @@
             <span class="nav-link-count" title="{{ $dataEntryReturnsCount }} returned by a reviewer">{{ $dataEntryReturnsCount }}</span>
         @endif
     </a>
-    {{-- Parts a reviewer rejected back to Data Entry — off Ready for Data Entry, on here. --}}
+    {{-- Parts Sourcing (at Finalize) or a reviewer rejected back to Data Entry — off Ready for Data Entry, on here. --}}
     <a href="{{ route('admin.rfqs.index', ['status' => 'Pending', 'view' => 'rejected']) }}" class="nav-link {{ request()->routeIs('admin.rfqs.index') && request('view') === 'rejected' ? 'active' : '' }}">
         <i class="bi bi-x-octagon"></i>
         <span class="nav-link-label">Rejected</span>
         @if ($dataEntryRejectedCount > 0)
-            <span class="nav-link-count" title="{{ $dataEntryRejectedCount }} rejected back by a reviewer">{{ $dataEntryRejectedCount }}</span>
+            <span class="nav-link-count" title="{{ $dataEntryRejectedCount }} rejected back by Sourcing or a reviewer">{{ $dataEntryRejectedCount }}</span>
         @endif
     </a>
 @endif

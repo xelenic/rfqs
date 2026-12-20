@@ -190,6 +190,9 @@
                                             @if ($part['forMe'])
                                                 <span class="badge badge-soft-primary ms-1">For you</span>
                                             @endif
+                                            @if ($part['rejected'])
+                                                <span class="badge badge-soft-danger ms-1">Rejected</span>
+                                            @endif
                                             @if ($part['sentBack'])
                                                 <span class="badge badge-soft-danger ms-1">Sent back</span>
                                             @endif

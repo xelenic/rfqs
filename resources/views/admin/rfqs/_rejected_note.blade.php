@@ -1,6 +1,6 @@
 {{--
-    The line under a part on a Rejected page: which review rejected it back,
-    and why (the part's own record, RfqAssignment part_rejected_*) — or, on a
+    The line under a part on a Rejected page: which review — or Sourcing, at
+    Finalize — rejected it back, and why (the part's own record, RfqAssignment part_rejected_*) — or, on a
     Returns page, which review Returned it (part_reject_is_return). Names the
     review, not the person — as the returns do.
 

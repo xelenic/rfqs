@@ -80,7 +80,7 @@
             'links' => [
                 ['label' => 'Ready for Data Entry', 'icon' => 'bi-hourglass-split', 'status' => 'Pending', 'view' => null, 'count' => 'data_entry', 'hint' => 'parts not marked complete'],
                 ['label' => 'Returns', 'icon' => 'bi-arrow-counterclockwise', 'status' => 'Pending', 'view' => 'returns', 'count' => 'data_entry_returns', 'hint' => 'parts returned by a reviewer'],
-                ['label' => 'Rejected', 'icon' => 'bi-x-octagon', 'status' => 'Pending', 'view' => 'rejected', 'count' => 'data_entry_rejected', 'hint' => 'parts rejected back by a reviewer'],
+                ['label' => 'Rejected', 'icon' => 'bi-x-octagon', 'status' => 'Pending', 'view' => 'rejected', 'count' => 'data_entry_rejected', 'hint' => 'parts rejected back by Sourcing or a reviewer'],
                 ['label' => 'Closed RFQs', 'icon' => 'bi-check2-circle', 'status' => 'Completed', 'view' => null, 'count' => null, 'hint' => ''],
             ],
         ],
@@ -141,6 +141,7 @@
                 'role' => 'Data Entry Reports', 'badge' => [],
                 'links' => [
                     ['label' => 'Daily Report', 'icon' => 'bi-keyboard', 'route' => 'admin.reports.data-entry-daily', 'activeOn' => 'admin.reports.data-entry-daily', 'count' => null, 'hint' => '', 'can' => $seesReports],
+                    ['label' => 'Rejections', 'icon' => 'bi-x-octagon', 'route' => 'admin.reports.data-entry-rejections', 'activeOn' => 'admin.reports.data-entry-rejections', 'count' => null, 'hint' => '', 'can' => $seesReports],
                 ],
             ],
             [

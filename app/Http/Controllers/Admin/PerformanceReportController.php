@@ -30,7 +30,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * — the Marketing report: the RFQs each Business Development person
  * created, and how many are completed. The GM Rejections report (since
  * 2026-12-08) is the General Manager's, Admin's and HR Executive's alone
- * (reports.gm-rejections). The person reports take
+ * (reports.gm-rejections). The Data Entry Rejections report (since
+ * 2026-12-20) lists the errors Sourcing rejected back to Data Entry. The person reports take
  * one person, several or everyone, and a day range or a month; each has its
  * totals at the bottom and sorts by name, date, RFQ count or item count. The
  * figures come from App\PerformanceReports.
@@ -181,6 +182,30 @@ class PerformanceReportController extends Controller
             'clamped' => $clamped,
             'sort' => $sort,
             'descending' => $descending,
+        ]);
+    }
+
+    /**
+     * The Data Entry Rejections report
+     * (App\PerformanceReports::dataEntryRejections()): the parts Sourcing
+     * rejected to Data Entry for an error in the range — this month so far by
+     * default, any length — narrowed to whoever in Data Entry is picked.
+     */
+    public function dataEntryRejections(Request $request): View
+    {
+        $this->authorizeReports($request);
+
+        $everyone = PerformanceReports::people('Data Entry');
+        $people = $this->chosen($request, $everyone);
+        [$from, $to] = $this->dayRange($request, capped: false, defaultFrom: CarbonImmutable::parse(Setting::today())->startOfMonth()->toDateString());
+
+        return view('admin.reports.performance.data_entry_rejections', [
+            // Nobody picked is everyone's, whoever entered them — someone who's left the role too.
+            'report' => (new PerformanceReports)->dataEntryRejections($request->user(), $from, $to, $people->count() < $everyone->count() ? $people->pluck('id')->all() : null),
+            'everyone' => $everyone,
+            'chosen' => $people->pluck('id')->all(),
+            'from' => $from,
+            'to' => $to,
         ]);
     }
 

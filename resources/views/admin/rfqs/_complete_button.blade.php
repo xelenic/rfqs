@@ -4,7 +4,8 @@
     Finalize on a Sourcing part — or (kind "return") Data Entry sending a part back to Sourcing, where
     the comment is the reason — or (kind "return_data_entry") the Sourcing
     member sending a part Data Entry sent to finalize back to Data Entry
-    instead, again with a reason — or (kind "sourcing_to_ops") Admin sending a
+    instead, again with a reason — or (kind "reject_data_entry") them rejecting
+    it there, for an error in what was entered — or (kind "sourcing_to_ops") Admin sending a
     Sourcing part, still with its member, back to Senior Operations to assign
     again, with a reason (RfqController::returnSeniorOps(); Sourcing's own
     button is gone — User::canSendSourcingPartsBackToSeniorOps()). It doesn't act
@@ -22,9 +23,10 @@
     $backModal (id of the modal this sits in, which Back returns to), $label
     (the button's text), $class (its classes).
 
-    For Admin, a Sourcing Mark Complete or Return to Data Entry names the
-    part's assigned member — the prompt shows them as who it's recorded as
-    done by. See RfqController::completeSourcing() and returnDataEntry().
+    For Admin, a Sourcing Mark Complete, Return to Data Entry or Reject names
+    the part's assigned member — the prompt shows them as who it's recorded as
+    done by. See RfqController::completeSourcing(), returnDataEntry() and
+    rejectDataEntry().
 --}}
 @php
     $kind = $kind ?? 'sourcing';
@@ -32,7 +34,7 @@
 
     // The Sourcing member's own actions. Admin has no part of their own:
     // doing one is done as its assignee.
-    $isSourcingAction = in_array($kind, ['sourcing', 'return_data_entry', 'sourcing_to_ops'], true);
+    $isSourcingAction = in_array($kind, ['sourcing', 'return_data_entry', 'reject_data_entry', 'sourcing_to_ops'], true);
     $forAssignee = $isSourcingAction && auth()->user()->hasRole('Admin') ? $rfq->assigneeForPart((int) $part) : null;
 
     // Assign to Data Entry picks, to begin with, whoever in Data Entry had
@@ -60,11 +62,23 @@
             route('admin.rfqs.return-data-entry', $rfq),
             'Data Entry',
             'Tell Data Entry what needs to change',
-            'Sent back to Data Entry instead of being finalized. Your reason is posted to the RFQ\'s comments and shown with the part on their queue.',
-            'What\'s wrong or missing in what Data Entry entered?',
+            'Sent back to Data Entry instead of being finalized. Not recorded as an error — if Data Entry entered something wrong, use Reject. Your reason is posted to the RFQ\'s comments and shown with the part on their queue.',
+            'What needs to change?',
             'Return to Data Entry',
-            'btn btn-sm btn-outline-danger',
+            'btn btn-sm btn-outline-secondary',
             'bi-arrow-counterclockwise',
+        ],
+        // The same send-back, for an error in what was entered: on their
+        // Rejected page, and in the Data Entry Rejections report.
+        'reject_data_entry' => [
+            route('admin.rfqs.reject-data-entry', $rfq),
+            'Data Entry',
+            'Tell Data Entry what\'s wrong',
+            'For errors or incorrect details in the data entry. It goes to Data Entry\'s Rejected page to correct, and is recorded as a data entry error. Your reason is posted to the RFQ\'s comments too.',
+            'Which details are wrong, and what should they be?',
+            'Reject',
+            'btn btn-sm btn-outline-danger',
+            'bi-x-octagon',
         ],
         // Back to Senior Operations, who frees the part to assign again.
         'sourcing_to_ops' => [

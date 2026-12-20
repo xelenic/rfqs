@@ -631,6 +631,81 @@ class PerformanceReports
     }
 
     /**
+     * The Data Entry Rejections report: each time a Sourcing member rejected
+     * a part to Data Entry at Finalize, for an error in what was entered
+     * (Rfq::returnToDataEntry() with $asReject), from $from to $to ("Y-m-d",
+     * days in Setting::timezone()), latest first. Since 2026-12-20, at the
+     * user's request. Each has who had done the Data Entry (person), who
+     * rejected it, the reason, and the part as it stands now. Returns aren't
+     * errors, so they aren't here. Only those $personIds had entered, when
+     * given, and only RFQs $viewer may see. With each person's count, most
+     * first.
+     *
+     * The rejection percentage (rate) is worked out as the GM Rejections
+     * report's is (gmRejections()): the RFQs rejected ÷ the RFQs completed ×
+     * 100, to two places — completed being Data Entry's, as their daily report
+     * counts it (data_entry_completed_at) — null with none. One rejected and
+     * not yet sent to finalize again isn't completed, so it can pass 100.
+     *
+     * @param  array<int, int>|null  $personIds
+     * @return array{rows: Collection<int, array<string, mixed>>, rejections: int, rfqs: int, completed: int, rate: ?float, people: Collection<int, array{user: User, count: int}>}
+     */
+    public function dataEntryRejections(User $viewer, string $from, string $to, ?array $personIds = null): array
+    {
+        [$start] = $this->dayBounds($from);
+        [, $end] = $this->dayBounds($to);
+        [$start, $end] = [$start->setTimezone(config('app.timezone')), $end->setTimezone(config('app.timezone'))];
+
+        $personOf = fn (RfqReturn $return): int => (int) ($return->part_before['data_entry_completed_by'] ?? 0);
+
+        $returns = RfqReturn::query()
+            ->where('from_stage', 'finalize')
+            ->where('target_stage', 'data_entry')
+            ->where('is_return', false)
+            ->whereBetween('created_at', [$start, $end])
+            ->whereHas('rfq', fn ($rfqs) => $rfqs->visibleTo($viewer))
+            ->with(['rfq.assignees', 'returnedBy'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get()
+            ->when($personIds !== null, fn (Collection $all) => $all->filter(fn (RfqReturn $return) => in_array($personOf($return), $personIds, true)));
+
+        $users = User::query()->whereIn('id', $returns->map($personOf)->unique())->get()->keyBy('id');
+
+        $rows = $returns->map(fn (RfqReturn $return): array => [
+            'rfq' => $return->rfq,
+            'label' => $return->rfq->partNumberLabel($return->part_number),
+            'part' => $return->part_number,
+            'at' => $return->created_at,
+            'person' => $users->get($personOf($return)),
+            'rejectedBy' => $return->returnedBy,
+            'reason' => $return->reason,
+            'now' => $return->rfq->assigneeForPart($return->part_number)?->pivot,
+        ])->values();
+
+        $rejected = $rows->map(fn (array $row) => $row['rfq']->id)->unique()->count();
+        $completed = Rfq::query()
+            ->visibleTo($viewer)
+            ->whereHas('assignees', fn ($parts) => $parts
+                ->whereBetween('rfq_user.data_entry_completed_at', [$start, $end])
+                ->when($personIds !== null, fn ($theirs) => $theirs->whereIn('rfq_user.data_entry_completed_by', $personIds)))
+            ->count();
+
+        return [
+            'rows' => $rows,
+            'rejections' => $rows->count(),
+            'rfqs' => $rejected,
+            'completed' => $completed,
+            'rate' => $completed === 0 ? null : round($rejected / $completed * 100, 2),
+            'people' => $rows->pluck('person')->filter()
+                ->groupBy('id')
+                ->map(fn (Collection $times) => ['user' => $times->first(), 'count' => $times->count()])
+                ->sortBy([['count', 'desc'], fn (array $one, array $other) => strcasecmp($one['user']->name, $other['user']->name)])
+                ->values(),
+        ];
+    }
+
+    /**
      * Sourcing's monthly KPI report for $month ("Y-m") — the business's
      * Monthly Employee RFQ Performance & KPI sheet (2026-11-28): for each of
      * $people,

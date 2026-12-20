@@ -47,6 +47,16 @@ class RfqComment extends Model
     public const REVIEWER_RETURN = ['label' => 'Returned', 'icon' => 'bi-arrow-return-left', 'tone' => 'danger'];
 
     /**
+     * How a Sourcing member's Reject to Data Entry reads — a
+     * 'returned_to_data_entry' comment marked rejected
+     * (Rfq::returnToDataEntry() with $asReject): an error in what was
+     * entered, not a Return.
+     *
+     * @var array{label: string, icon: string, tone: string}
+     */
+    public const DATA_ENTRY_REJECTION = ['label' => 'Rejected to Data Entry', 'icon' => 'bi-x-octagon-fill', 'tone' => 'danger'];
+
+    /**
      * How far apart, in seconds, two records of one action can be — written
      * in the one request, by the one person, with the one reason — and still
      * be told as the one action (isSameActionAs()).
@@ -90,14 +100,27 @@ class RfqComment extends Model
     }
 
     /**
-     * How its action reads (ACTIONS), a reviewer's Return its own way —
-     * null for an ordinary comment.
+     * Whether this records a Sourcing member rejecting a part to Data Entry
+     * rather than returning it (DATA_ENTRY_REJECTION).
+     */
+    public function isDataEntryRejection(): bool
+    {
+        return $this->action === 'returned_to_data_entry' && ! empty($this->meta['rejected']);
+    }
+
+    /**
+     * How its action reads (ACTIONS), a reviewer's Return and a Reject to
+     * Data Entry their own way — null for an ordinary comment.
      *
      * @return array{label: string, icon: string, tone: string}|null
      */
     private function actionLook(): ?array
     {
-        return $this->isReviewerReturn() ? self::REVIEWER_RETURN : (self::ACTIONS[$this->action] ?? null);
+        return match (true) {
+            $this->isReviewerReturn() => self::REVIEWER_RETURN,
+            $this->isDataEntryRejection() => self::DATA_ENTRY_REJECTION,
+            default => self::ACTIONS[$this->action] ?? null,
+        };
     }
 
     /**

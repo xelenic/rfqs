@@ -152,7 +152,7 @@ it('lists a part a reviewer rejected back to Data Entry on their Rejected page, 
     $html = test()->actingAs($people['morgan'])->get(route('admin.rfqs.index', ['status' => 'Pending', 'view' => 'rejected']))->assertOk()
         ->assertSee('<title>Rejected', false)
         ->assertSee('Rejected by General Manager: Totals are off')
-        ->assertSee('title="1 rejected back by a reviewer"', false)
+        ->assertSee('title="1 rejected back by Sourcing or a reviewer"', false)
         ->getContent();
     // The Ready table on its own — no tabs.
     expect($html)->not->toContain('data-de-tab="completed"')

@@ -2155,6 +2155,25 @@ class RfqController extends Controller implements HasMiddleware
      */
     public function returnDataEntry(Request $request, Rfq $rfq): RedirectResponse
     {
+        return $this->sendBackToDataEntry($request, $rfq);
+    }
+
+    /**
+     * The Sourcing member's Reject, beside Return to Data Entry: there's an
+     * error in what Data Entry entered. The same send-back, with its required
+     * reason, but it goes on Data Entry's Rejected page and is kept for the
+     * Data Entry Rejections report.
+     */
+    public function rejectDataEntry(Request $request, Rfq $rfq): RedirectResponse
+    {
+        return $this->sendBackToDataEntry($request, $rfq, asReject: true);
+    }
+
+    /**
+     * Return to Data Entry, or — $asReject — Reject.
+     */
+    private function sendBackToDataEntry(Request $request, Rfq $rfq, bool $asReject = false): RedirectResponse
+    {
         $user = $request->user();
 
         $validated = $request->validate([
@@ -2177,7 +2196,7 @@ class RfqController extends Controller implements HasMiddleware
         );
         abort_unless($rfq->partAwaitsFinalize($part), 422, 'This part is not waiting to be finalized.');
 
-        $reason = $this->requiredComment($request, 'reason', 'Add a reason to send this part back to Data Entry.', 1000);
+        $reason = $this->requiredComment($request, 'reason', $asReject ? 'Add a reason to reject this part to Data Entry.' : 'Add a reason to send this part back to Data Entry.', 1000);
 
         if ($reason instanceof RedirectResponse) {
             return $reason;
@@ -2189,9 +2208,9 @@ class RfqController extends Controller implements HasMiddleware
             return $files;
         }
 
-        RfqComment::attachingFiles($rfq, $files, fn () => $rfq->returnToDataEntry($part, $reason));
+        RfqComment::attachingFiles($rfq, $files, fn () => $rfq->returnToDataEntry($part, $reason, $asReject));
 
-        return $this->redirectAfterSave($request, $rfq)->with('status', "Sent {$rfq->partNumberLabel($part)} back to Data Entry.");
+        return $this->redirectAfterSave($request, $rfq)->with('status', $asReject ? "Rejected {$rfq->partNumberLabel($part)} to Data Entry." : "Sent {$rfq->partNumberLabel($part)} back to Data Entry.");
     }
 
     /**

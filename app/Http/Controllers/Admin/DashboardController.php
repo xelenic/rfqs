@@ -1276,7 +1276,8 @@ class DashboardController extends Controller
                     'rfq' => $rfq,
                     'label' => $rfq->isSplit() ? $rfq->partNumberLabel($holder->pivot->part_number) : $rfq->rfq_number,
                     'since' => collect([$holder->pivot->completed_at, $holder->pivot->data_entry_returned_at, $holder->pivot->status_changed_at, $rfq->rejected_at])->filter()->max(),
-                    'sentBack' => $holder->pivot->data_entry_returned_at !== null,
+                    'rejected' => $holder->pivot->isRejectedTo('data_entry'),
+                    'sentBack' => $holder->pivot->data_entry_returned_at !== null && ! $holder->pivot->isRejectedTo('data_entry'),
                     'forMe' => (int) $holder->pivot->data_entry_assigned_to === $user->id,
                 ]))
             ->sortBy(fn (array $part) => [array_search($part['rfq']->priority_level, $priorities, true), $part['since']?->getTimestamp() ?? 0])
@@ -1634,6 +1635,18 @@ class DashboardController extends Controller
                 'title' => trans_choice('1 part was assigned to you|:count parts were assigned to you', $forMe, ['count' => $forMe]),
                 'description' => 'Given to you by name by Sourcing — yours to start.',
                 'url' => $queue,
+            ];
+        }
+
+        $rejected = $overview['waiting']->where('rejected', true)->count();
+
+        if ($rejected > 0) {
+            $notifications[] = [
+                'type' => 'danger',
+                'icon' => 'bi-x-octagon',
+                'title' => trans_choice('1 part was rejected back to Data Entry|:count parts were rejected back to Data Entry', $rejected, ['count' => $rejected]),
+                'description' => 'See what to correct on your Rejected page.',
+                'url' => route('admin.rfqs.index', ['status' => 'Pending', 'view' => 'rejected']),
             ];
         }
 

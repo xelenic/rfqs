@@ -1481,7 +1481,12 @@ function rfqmsBoot() {
             // The Sourcing member's, on a part Data Entry sent to finalize.
             return_data_entry: {
                 title: 'Return to Data Entry', icon: 'bi-arrow-counterclockwise', field: 'reason', label: 'Reason', max: 1000,
-                submit: 'Return to Data Entry', submitClass: 'btn-danger', missing: 'Add a reason to send this part back to Data Entry.',
+                submit: 'Return to Data Entry', submitClass: 'btn-primary', missing: 'Add a reason to send this part back to Data Entry.',
+            },
+            // Theirs too, for an error in what Data Entry entered.
+            reject_data_entry: {
+                title: 'Reject to Data Entry', icon: 'bi-x-octagon', field: 'reason', label: 'Reason for rejection', max: 1000,
+                submit: 'Reject', submitClass: 'btn-danger', missing: 'Add a reason to reject this part to Data Entry.',
             },
             // Sourcing's on their own part: back to Senior Operations to
             // assign again.

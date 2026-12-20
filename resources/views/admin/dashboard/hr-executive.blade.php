@@ -61,6 +61,7 @@
             auth()->user()->canViewGmRejections() ? ['GM Rejections', 'bi-x-octagon', route('admin.reports.gm-rejections')] : null,
             auth()->user()->canViewGmOperationsIdle() ? ['GMs Operations Idle Time', 'bi-hourglass-split', route('admin.reports.gm-operations-idle')] : null,
             auth()->user()->canViewPerformanceReports() ? ['Data Entry Daily', 'bi-keyboard', route('admin.reports.data-entry-daily')] : null,
+            auth()->user()->canViewPerformanceReports() ? ['Data Entry Rejections', 'bi-x-octagon', route('admin.reports.data-entry-rejections')] : null,
             auth()->user()->canViewPerformanceReports() ? ['RFQ Tracking Sheet', 'bi-table', route('admin.reports.rfq-tracking')] : null,
             $canSeePeople ? ['Users', 'bi-people', route('admin.users.index')] : null,
             auth()->user()->canManageWorkingHours() ? ['Role Hours', 'bi-clock', route('admin.settings.edit', ['tab' => 'role-hours'])] : null,

@@ -89,6 +89,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::patch('sourcing-calls', [SourcingDayFigureController::class, 'updateOwnCalls'])->name('sourcing-calls.update');
     Route::delete('sourcing-calls/{day}', [SourcingDayFigureController::class, 'destroyOwnCalls'])->where('day', '\d{4}-\d{2}-\d{2}')->name('sourcing-calls.destroy');
     Route::get('reports/data-entry-daily', [PerformanceReportController::class, 'dataEntryDaily'])->name('reports.data-entry-daily');
+    Route::get('reports/data-entry-rejections', [PerformanceReportController::class, 'dataEntryRejections'])->name('reports.data-entry-rejections');
     Route::get('reports/sourcing-monthly', [PerformanceReportController::class, 'sourcingMonthly'])->name('reports.sourcing-monthly');
     Route::get('reports/sourcing-kpi', [PerformanceReportController::class, 'sourcingKpi'])->name('reports.sourcing-kpi');
     Route::get('reports/sourcing-kpi/export', [PerformanceReportController::class, 'sourcingKpiExport'])->name('reports.sourcing-kpi.export');
@@ -151,6 +152,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::patch('rfqs/{rfq}/complete-data-entry', [RfqController::class, 'completeDataEntry'])->name('rfqs.complete-data-entry');
     Route::patch('rfqs/{rfq}/finalize', [RfqController::class, 'finalize'])->name('rfqs.finalize');
     Route::patch('rfqs/{rfq}/return-data-entry', [RfqController::class, 'returnDataEntry'])->name('rfqs.return-data-entry');
+    Route::patch('rfqs/{rfq}/reject-data-entry', [RfqController::class, 'rejectDataEntry'])->name('rfqs.reject-data-entry');
     Route::patch('rfqs/{rfq}/complete-senior-ops-review', [RfqController::class, 'completeSeniorOpsReview'])->name('rfqs.complete-senior-ops-review');
     Route::patch('rfqs/{rfq}/approve-senior-ops-part', [RfqController::class, 'approveSeniorOpsPart'])->name('rfqs.approve-senior-ops-part');
     Route::patch('rfqs/{rfq}/reject-senior-ops', [RfqController::class, 'rejectSeniorOps'])->name('rfqs.reject-senior-ops');
