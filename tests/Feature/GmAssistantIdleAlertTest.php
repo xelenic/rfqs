@@ -5,6 +5,7 @@ use App\Models\AttendanceSheet;
 use App\Models\Rfq;
 use App\Models\Setting;
 use App\Models\User;
+use App\Notifications\DataEntryIdle;
 use App\Notifications\GmAssistantIdle;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
@@ -135,6 +136,18 @@ it('tells Senior Operations and Admin once GM Assistant has had a part waiting a
     // Once a stretch, not every minute.
     checkGmaIdleAt('09:30');
     expect(gmaIdleAlertsOf($ops))->toHaveCount(1);
+});
+
+it('goes only to the roles it\'s switched on for on Settings → Notifications — apart from Data Entry\'s', function () {
+    [, $ops, $admin] = gmaIdleCast();
+    Setting::putAlertRoles([GmAssistantIdle::ALERT => ['hbds-operations']] + Setting::alertRoles());
+    approvedToGmAssistantAt('09:00');
+
+    checkGmaIdleAt('09:10');
+
+    expect(gmaIdleAlertsOf($ops))->toHaveCount(1)
+        ->and(gmaIdleAlertsOf($admin))->toBe([])
+        ->and(Setting::alertRolesFor(DataEntryIdle::ALERT))->toContain('admin');
 });
 
 it('says nothing while they\'ve a part running, and counts afresh from a pause', function () {

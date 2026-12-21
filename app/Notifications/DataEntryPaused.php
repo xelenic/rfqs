@@ -11,9 +11,10 @@ use Illuminate\Support\Str;
 
 /**
  * Data Entry paused a part they'd started (Rfq::pauseDataEntryPart()), saying
- * why and, if any, the document it's waiting on. Sent to Senior Operations
- * and the General Manager (RECIPIENT_ROLES) from
- * RfqController::pauseDataEntry(). Kept in the database: it's in their bell,
+ * why and, if any, the document it's waiting on. Sent from
+ * RfqController::pauseDataEntry() to the roles it's switched on for on
+ * Settings → Notifications (Setting::alertRoles()) — Senior Operations and
+ * the General Manager (RECIPIENT_ROLES) to begin with. Kept in the database: it's in their bell,
  * and opens the RFQ.
  */
 class DataEntryPaused extends Notification
@@ -28,7 +29,13 @@ class DataEntryPaused extends Notification
     public const TIMELINE_TONE = 'info';
 
     /**
-     * Who's told of a pause.
+     * Its key on Settings → Notifications (Setting::ROLE_ALERTS).
+     */
+    public const ALERT = 'data_entry_paused';
+
+    /**
+     * Who's told of a pause until an Admin changes it on Settings →
+     * Notifications.
      */
     public const RECIPIENT_ROLES = ['HBDs Operations', 'General Manager'];
 
@@ -41,13 +48,14 @@ class DataEntryPaused extends Notification
     ) {}
 
     /**
-     * The active people holding RECIPIENT_ROLES.
+     * The active people holding a role it's switched on for
+     * (User::scopeReceivingAlert()).
      *
      * @return Collection<int, User>
      */
     public static function recipients(): Collection
     {
-        return User::query()->holdingAnyRole(self::RECIPIENT_ROLES)->get();
+        return User::query()->receivingAlert(self::ALERT)->get();
     }
 
     /**

@@ -19,8 +19,9 @@ class AlertIdleDataEntry extends Command
      * Run every minute (routes/console.php). In their working time, each Data
      * Entry person who's been idle — nothing running, with parts waiting —
      * for as many working minutes as Setting::dataEntryIdleAlert() allows
-     * (User::dataEntryIdleness()) gets Senior Operations and Admin alerted
-     * (DataEntryIdle), once for each stretch they're free — save those who've
+     * (User::dataEntryIdleness()) gets the roles it's switched on for on
+     * Settings → Notifications alerted (DataEntryIdle; Senior Operations and
+     * Admin to begin with), once for each stretch they're free — save those who've
      * turned the alerts off in their preferences. Not in the time
      * they're off on a half day. Their Ready for Data Entry page counts down to
      * it, and then says it's been sent.
@@ -33,7 +34,7 @@ class AlertIdleDataEntry extends Command
             return self::SUCCESS;
         }
 
-        $recipients = User::query()->holdingAnyRole(DataEntryIdle::RECIPIENT_ROLES)->get()
+        $recipients = User::query()->receivingAlert(DataEntryIdle::ALERT)->get()
             ->filter(fn (User $recipient) => $recipient->preference('data_entry_idle_alerts'));
         $dataEntry = User::holdingRole('Data Entry')
             ->whereDoesntHave('roles', fn ($roles) => $roles->where('slug', 'admin'))

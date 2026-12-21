@@ -9,9 +9,11 @@ use Illuminate\Notifications\Notification;
 
 /**
  * Someone in GM Assistant hasn't started anything for a while in working
- * time, with parts waiting on them — as DataEntryIdle is for Data Entry, and
- * to the same people (RECIPIENT_ROLES), by App\Console\Commands\AlertIdleGmAssistant,
- * once per stretch they're free. Kept in the database: it's in their bell,
+ * time, with parts waiting on them — as DataEntryIdle is for Data Entry — by
+ * App\Console\Commands\AlertIdleGmAssistant, once per stretch they're free,
+ * to the roles it's switched on for on Settings → Notifications
+ * (Setting::alertRoles()): the same as Data Entry's (RECIPIENT_ROLES) to
+ * begin with. Kept in the database: it's in their bell,
  * and opens the person's conversation in Messages, to nudge them.
  */
 class GmAssistantIdle extends Notification
@@ -19,7 +21,13 @@ class GmAssistantIdle extends Notification
     use Queueable;
 
     /**
-     * Who's alerted — as for Data Entry's.
+     * Its key on Settings → Notifications (Setting::ROLE_ALERTS).
+     */
+    public const ALERT = 'gm_assistant_idle';
+
+    /**
+     * Who's alerted until an Admin changes it on Settings → Notifications —
+     * as for Data Entry's.
      *
      * @var array<int, string>
      */

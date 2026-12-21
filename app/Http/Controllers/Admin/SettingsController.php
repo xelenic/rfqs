@@ -51,7 +51,7 @@ class SettingsController extends Controller
         return view('admin.settings.edit', [
             'user' => $user->load('roles'),
             'closesRfqs' => $user->hasAnyRole(self::CLOSING_ROLES),
-            'hearsOfIdleDataEntry' => $user->hasAnyRole(DataEntryIdle::RECIPIENT_ROLES),
+            'hearsOfIdleDataEntry' => $user->receivesAlert(DataEntryIdle::ALERT),
             'isAdmin' => $user->hasRole('Admin'),
             'managesSettings' => $managesSettings,
             'clearsRfqData' => $user->can('rfqs.clear-data'),
@@ -89,6 +89,8 @@ class SettingsController extends Controller
             'attendanceSince' => Setting::attendanceSince(),
             'halfDayOff' => Setting::halfDayOff(),
             'messageRules' => Setting::messageRoles(),
+            'alertRoles' => Setting::alertRoles(),
+            'roleAlerts' => Setting::ROLE_ALERTS,
             'allRoles' => $managesSettings ? Role::query()->orderBy('name')->get() : collect(),
             'managesWorkingHours' => $user->canManageWorkingHours(),
             'roleHours' => $user->canManageWorkingHours()
@@ -159,7 +161,7 @@ class SettingsController extends Controller
         }
 
         // Only offered to those the Data Entry idle alert goes to.
-        if ($user->hasAnyRole(DataEntryIdle::RECIPIENT_ROLES)) {
+        if ($user->receivesAlert(DataEntryIdle::ALERT)) {
             $preferences['data_entry_idle_alerts'] = $request->boolean('data_entry_idle_alerts');
         }
 
@@ -606,6 +608,31 @@ class SettingsController extends Controller
         Setting::putMessageRoles($rules);
 
         return $this->backToTab('messaging', $rules === [] ? 'Messaging saved — every role can message anyone.' : 'Messaging saved.');
+    }
+
+    /**
+     * Which roles each alert goes to — alerts[alert key][] (the role ids it's
+     * switched on for; none ticked: none) — see Setting::alertRoles(). With
+     * settings.manage.
+     */
+    public function updateAlertRoles(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->can('settings.manage'), 403, 'Your role can\'t change who gets which notifications.');
+
+        $roles = Role::query()->pluck('slug', 'id');
+
+        $validated = $request->validateWithBag('alert_roles', [
+            'alerts' => ['array'],
+            'alerts.*' => ['array'],
+            'alerts.*.*' => ['integer', Rule::in($roles->keys()->all())],
+        ]);
+
+        // By slug, so renaming a role keeps its alerts.
+        Setting::putAlertRoles(collect(Setting::ROLE_ALERTS)->map(
+            fn (array $alert, string $key) => collect($validated['alerts'][$key] ?? [])->map(fn ($roleId) => $roles[(int) $roleId])->unique()->sort()->values()->all()
+        )->all());
+
+        return $this->backToTab('notifications', 'Notifications saved.');
     }
 
     /**

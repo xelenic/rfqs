@@ -133,12 +133,25 @@ it('alerts Senior Operations and Admin once Data Entry\'s been idle 10 working m
 
 it('skips whoever turned Data Entry idle alerts off in their preferences', function () {
     [, $seniorOps, $admin] = idleCast();
-    $admin->update(['preferences' => ['data_entry_idle_alerts' => false]]);
+    $admin->forceFill(['preferences' => ['data_entry_idle_alerts' => false]])->save();
     handedOverAt('2026-10-05 09:00');
 
     checkIdleAt('2026-10-05 09:10');
 
     expect(idleAlertsOf($seniorOps))->toHaveCount(1)
+        ->and(idleAlertsOf($admin))->toBe([]);
+});
+
+it('goes only to the roles it\'s switched on for on Settings → Notifications', function () {
+    [, $seniorOps, $admin] = idleCast();
+    $generalManager = userWithRole('General Manager');
+    Setting::putAlertRoles([DataEntryIdle::ALERT => ['general-manager', 'hbds-operations']] + Setting::alertRoles());
+    handedOverAt('2026-10-05 09:00');
+
+    checkIdleAt('2026-10-05 09:10');
+
+    expect(idleAlertsOf($seniorOps))->toHaveCount(1)
+        ->and(idleAlertsOf($generalManager))->toHaveCount(1)
         ->and(idleAlertsOf($admin))->toBe([]);
 });
 

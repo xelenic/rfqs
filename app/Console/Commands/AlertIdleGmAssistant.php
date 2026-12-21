@@ -20,7 +20,8 @@ class AlertIdleGmAssistant extends Command
      * Entry. In their working time, each GM Assistant person who's been idle
      * — nothing running, with parts waiting — for as many working minutes as
      * Setting::gmAssistantIdleAlert() allows (User::gmAssistantIdleness())
-     * gets Senior Operations and Admin alerted (GmAssistantIdle), once for
+     * gets the roles it's switched on for on Settings → Notifications alerted
+     * (GmAssistantIdle; Senior Operations and Admin to begin with), once for
      * each stretch they're free. Not in the time they're off on a half day.
      * Their Review page counts down to it, and then says it's been sent.
      */
@@ -32,7 +33,7 @@ class AlertIdleGmAssistant extends Command
             return self::SUCCESS;
         }
 
-        $recipients = User::query()->holdingAnyRole(GmAssistantIdle::RECIPIENT_ROLES)->get();
+        $recipients = User::query()->receivingAlert(GmAssistantIdle::ALERT)->get();
         $gmAssistants = User::holdingRole('GMs Operations')
             ->whereDoesntHave('roles', fn ($roles) => $roles->where('slug', 'admin'))
             ->get();

@@ -876,6 +876,27 @@ class User extends Authenticatable
     }
 
     /**
+     * Narrows to the people who can work and hold a role $alert (a key of
+     * Setting::ROLE_ALERTS) is switched on for, on Settings → Notifications
+     * (Setting::alertRoles()) — who it's sent to.
+     *
+     * @param  Builder<User>  $query
+     */
+    public function scopeReceivingAlert(Builder $query, string $alert): void
+    {
+        $query->active()->whereHas('roles', fn (Builder $roles) => $roles->whereIn('slug', Setting::alertRolesFor($alert)));
+    }
+
+    /**
+     * Whether $alert (a key of Setting::ROLE_ALERTS) is switched on for one
+     * of this person's roles — see scopeReceivingAlert().
+     */
+    public function receivesAlert(string $alert): bool
+    {
+        return $this->roleSlugs()->intersect(Setting::alertRolesFor($alert))->isNotEmpty();
+    }
+
+    /**
      * The slug of $role (as the code names it, App\Models\Role::slugFor())
      * and of the roles that stand in for it (ROLE_STAND_INS) — holding any of
      * them counts as holding $role.

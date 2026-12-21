@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Rfq;
+use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\DataEntryPaused;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -103,6 +104,19 @@ it('tells no one else — not other roles, nor a deactivated account', function 
     pressPause($morgan, $rfq);
 
     expect(User::query()->whereHas('notifications')->count())->toBe(0);
+});
+
+it('goes only to the roles it\'s switched on for on Settings → Notifications', function () {
+    ['rfq' => $rfq, 'morgan' => $morgan] = runningForPauseAlert();
+    $operations = userWithRole('HBDs Operations');
+    $generalManager = userWithRole('General Manager');
+
+    Setting::putAlertRoles([DataEntryPaused::ALERT => ['hbds-operations']] + Setting::alertRoles());
+
+    pressPause($morgan, $rfq);
+
+    expect($operations->notifications()->count())->toBe(1)
+        ->and($generalManager->notifications()->count())->toBe(0);
 });
 
 it('names the Admin who paused it on Data Entry\'s behalf', function () {

@@ -9,8 +9,10 @@ use Illuminate\Notifications\Notification;
 
 /**
  * Someone in Data Entry hasn't started anything for a while in working time,
- * with parts waiting on them — sent to Senior Operations (and Admin) by
- * App\Console\Commands\AlertIdleDataEntry, once per stretch they're free.
+ * with parts waiting on them — sent by App\Console\Commands\AlertIdleDataEntry,
+ * once per stretch they're free, to the roles it's switched on for on
+ * Settings → Notifications (Setting::alertRoles()): Senior Operations and
+ * Admin (RECIPIENT_ROLES) to begin with.
  * Kept in the database: it's what the top bar's bell lists
  * (layouts/_notification_bell.blade.php), and it opens their conversation in
  * Messages, to nudge them.
@@ -20,7 +22,12 @@ class DataEntryIdle extends Notification
     use Queueable;
 
     /**
-     * Who's alerted — and so who has the bell.
+     * Its key on Settings → Notifications (Setting::ROLE_ALERTS).
+     */
+    public const ALERT = 'data_entry_idle';
+
+    /**
+     * Who's alerted until an Admin changes it on Settings → Notifications.
      *
      * @var array<int, string>
      */

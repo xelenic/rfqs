@@ -3,6 +3,7 @@
 use App\Models\Rfq;
 use App\Models\RfqAssignment;
 use App\Models\RfqComment;
+use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\LineItemsDiscrepancy;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -97,6 +98,21 @@ it('tells no one else — not other roles, nor a deactivated account', function 
     sendLineItemsAdded($morgan, $rfq, 30);
 
     expect(User::query()->whereHas('notifications')->count())->toBe(0);
+});
+
+it('goes only to the roles it\'s switched on for on Settings → Notifications', function () {
+    ['rfq' => $rfq, 'morgan' => $morgan] = startedWithLineItems(24);
+    $operations = userWithRole('HBDs Operations');
+    $generalManager = userWithRole('General Manager');
+    $admin = userWithRole('Admin');
+
+    Setting::putAlertRoles([LineItemsDiscrepancy::ALERT => ['admin', 'hbds-operations']] + Setting::alertRoles());
+
+    sendLineItemsAdded($morgan, $rfq, 22);
+
+    expect($operations->notifications()->count())->toBe(1)
+        ->and($admin->notifications()->count())->toBe(1)
+        ->and($generalManager->notifications()->count())->toBe(0);
 });
 
 it('tells no one when the line items added match, or no line items were given to add', function (?int $toAdd) {

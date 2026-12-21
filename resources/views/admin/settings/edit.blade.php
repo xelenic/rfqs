@@ -3,7 +3,7 @@
     Password and Preferences for everyone, and — with settings.manage — the
     Application settings, WC Validation, RFQ Numbers, the Working Hours, each
     role's own (Role Hours — with working-hours.manage), the Half Day, the Sourcing Targets and Data Entry Time, the Idle Alert,
-    and people's Extra Hours, and Messaging — who each role can message — and
+    Notifications — which roles each alert goes to — and people's Extra Hours, and Messaging — who each role can message — and
     the Danger Zone (rfqs.clear-data). Each tab is its own form with its own error bag. The tab that
     opens is the one a form was just saved from (session settings_tab) or
     failed on, else ?tab=, else
@@ -27,7 +27,7 @@
     $attendanceSince (Setting::attendanceSince()), $halfDayOff
     (Setting::halfDayOff()), $roleHours (each role with its current
     WorkingSchedule, or null), $peopleHours (each person with their own),
-    $messageRules (Setting::messageRoles()), $kpiSettledRate
+    $messageRules (Setting::messageRoles()), $alertRoles (Setting::alertRoles()), $roleAlerts (Setting::ROLE_ALERTS), $kpiSettledRate
     (Setting::kpiSettledRate()), $holidays (Setting::holidays()) and $allRoles (every role, with
     settings.manage).
 --}}
@@ -59,6 +59,7 @@
             'finalize-targets' => ['label' => 'Finalize Targets', 'icon' => 'bi-check2-all', 'bag' => 'finalize_targets'],
             'gm-assistant-targets' => ['label' => 'GM Assistant Time', 'icon' => 'bi-file-earmark-text', 'bag' => ['gm_assistant_targets', 'gm_assistant_per_item', 'gm_assistant_per_item_people']],
             'idle-alert' => ['label' => 'Idle Alert', 'icon' => 'bi-bell', 'bag' => ['idle_alert', 'gm_assistant_idle_alert']],
+            'notifications' => ['label' => 'Notifications', 'icon' => 'bi-toggles', 'bag' => 'alert_roles'],
             'extra-hours' => ['label' => 'Extra Hours', 'icon' => 'bi-moon-stars', 'bag' => 'extra_hours'],
             'messaging' => ['label' => 'Messaging', 'icon' => 'bi-chat-dots', 'bag' => 'message_roles'],
             'kpi' => ['label' => 'Monthly KPI', 'icon' => 'bi-speedometer2', 'bag' => ['kpi', 'holidays']],
@@ -858,14 +859,14 @@
                             @csrf
                             @method('PATCH')
 
-                            <p class="text-muted-soft small">When parts are waiting for Data Entry and someone there hasn't started anything for this many working minutes, Senior Operations gets an alert in their bell. Lunch, out of hours, and anyone on leave on today's attendance sheet don't count.</p>
+                            <p class="text-muted-soft small">When parts are waiting for Data Entry and someone there hasn't started anything for this many working minutes, the roles it's switched on for on the <strong>Notifications</strong> tab get an alert in their bell. Lunch, out of hours, and anyone on leave on today's attendance sheet don't count.</p>
 
                             @php $idleAlertFailed = $errors->getBag('idle_alert')->any(); @endphp
                             <div class="form-check form-switch mb-3">
                                 <input type="hidden" name="enabled" value="0">
                                 <input class="form-check-input" type="checkbox" role="switch" name="enabled" id="idle-alert-enabled" value="1"
                                        @checked($idleAlertFailed ? old('enabled') : $dataEntryIdleAlert['enabled'])>
-                                <label class="form-check-label" for="idle-alert-enabled">Alert Senior Operations</label>
+                                <label class="form-check-label" for="idle-alert-enabled">Send the alert</label>
                             </div>
 
                             <div class="mb-3 settings-narrow-field">
@@ -898,14 +899,14 @@
                             @csrf
                             @method('PATCH')
 
-                            <p class="text-muted-soft small">When parts are waiting for GM Assistant and someone there hasn't started anything for this many working minutes, Senior Operations gets an alert in their bell. Lunch, out of hours, and anyone on leave on today's attendance sheet don't count.</p>
+                            <p class="text-muted-soft small">When parts are waiting for GM Assistant and someone there hasn't started anything for this many working minutes, the roles it's switched on for on the <strong>Notifications</strong> tab get an alert in their bell. Lunch, out of hours, and anyone on leave on today's attendance sheet don't count.</p>
 
                             @php $gmaIdleAlertFailed = $errors->getBag('gm_assistant_idle_alert')->any(); @endphp
                             <div class="form-check form-switch mb-3">
                                 <input type="hidden" name="enabled" value="0">
                                 <input class="form-check-input" type="checkbox" role="switch" name="enabled" id="gma-idle-alert-enabled" value="1"
                                        @checked($gmaIdleAlertFailed ? old('enabled') : $gmAssistantIdleAlert['enabled'])>
-                                <label class="form-check-label" for="gma-idle-alert-enabled">Alert Senior Operations</label>
+                                <label class="form-check-label" for="gma-idle-alert-enabled">Send the alert</label>
                             </div>
 
                             <div class="mb-3 settings-narrow-field">
@@ -923,6 +924,64 @@
                             </div>
 
                             <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Save GM Assistant idle alert</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="tab-pane fade {{ $activeTab === 'notifications' ? 'show active' : '' }}" id="settings-pane-notifications" role="tabpanel" aria-labelledby="settings-tab-notifications" tabindex="0">
+                {{-- Which roles each alert goes to — Setting::alertRoles(), User::scopeReceivingAlert(). --}}
+                <div class="card mb-4">
+                    <div class="card-header d-flex align-items-center gap-2">
+                        Notifications
+                        <span class="badge badge-soft-primary">Admin</span>
+                    </div>
+                    <div class="card-body">
+                        <form method="POST" action="{{ route('admin.settings.alert-roles') }}" novalidate>
+                            @csrf
+                            @method('PUT')
+
+                            <p class="text-muted-soft small">Which roles get each alert in their bell. Switch an alert off for a role and nobody in that role gets it from then on; those already in someone's bell stay until they're read. The idle alerts are also switched on or off as a whole, and timed, on the <strong>Idle Alert</strong> tab.</p>
+
+                            @if ($errors->getBag('alert_roles')->any())
+                                <div class="alert alert-danger py-2 small">{{ $errors->getBag('alert_roles')->first() }}</div>
+                            @endif
+
+                            <div class="table-responsive">
+                                <table class="table align-middle mb-3 alert-roles-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Role</th>
+                                            @foreach ($roleAlerts as $alert)
+                                                <th class="text-center" title="{{ $alert['hint'] }}">{{ $alert['label'] }}</th>
+                                            @endforeach
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($allRoles as $role)
+                                            <tr data-alert-role="{{ $role->slug }}">
+                                                <td class="fw-semibold text-nowrap">{{ $role->name }}</td>
+                                                @foreach ($roleAlerts as $key => $alert)
+                                                    <td class="text-center">
+                                                        <div class="form-check form-switch d-inline-block m-0">
+                                                            <input class="form-check-input" type="checkbox" role="switch" name="alerts[{{ $key }}][]" value="{{ $role->id }}"
+                                                                   id="alert-{{ $key }}-{{ $role->id }}" @checked(in_array($role->slug, $alertRoles[$key] ?? [], true))
+                                                                   aria-label="{{ $alert['label'] }} for {{ $role->name }}">
+                                                        </div>
+                                                    </td>
+                                                @endforeach
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <ul class="small text-muted-soft ps-3 mb-3">
+                                @foreach ($roleAlerts as $alert)
+                                    <li><strong>{{ $alert['label'] }}</strong> — {{ $alert['hint'] }}</li>
+                                @endforeach
+                            </ul>
+
+                            <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Save notifications</button>
                         </form>
                     </div>
                 </div>

@@ -12,8 +12,9 @@ use Illuminate\Notifications\Notification;
 /**
  * Data Entry sent a part to finalize with a different number of line items
  * added than Sourcing gave them to add (RfqAssignment::lineItemsDiscrepancy()).
- * Sent to Senior Operations and the General Manager (RECIPIENT_ROLES) from
- * RfqController::completeDataEntry(). Kept in the database: it's in their
+ * Sent from RfqController::completeDataEntry() to the roles it's switched on
+ * for on Settings → Notifications (Setting::alertRoles()) — Senior
+ * Operations and the General Manager (RECIPIENT_ROLES) to begin with. Kept in the database: it's in their
  * bell, and opens the RFQ.
  */
 class LineItemsDiscrepancy extends Notification
@@ -28,7 +29,13 @@ class LineItemsDiscrepancy extends Notification
     public const TIMELINE_TONE = 'danger';
 
     /**
-     * Who's told of a discrepancy.
+     * Its key on Settings → Notifications (Setting::ROLE_ALERTS).
+     */
+    public const ALERT = 'line_items_discrepancy';
+
+    /**
+     * Who's told of a discrepancy until an Admin changes it on Settings →
+     * Notifications.
      */
     public const RECIPIENT_ROLES = ['HBDs Operations', 'General Manager'];
 
@@ -41,13 +48,14 @@ class LineItemsDiscrepancy extends Notification
     ) {}
 
     /**
-     * The active people holding RECIPIENT_ROLES.
+     * The active people holding a role it's switched on for
+     * (User::scopeReceivingAlert()).
      *
      * @return Collection<int, User>
      */
     public static function recipients(): Collection
     {
-        return User::query()->holdingAnyRole(self::RECIPIENT_ROLES)->get();
+        return User::query()->receivingAlert(self::ALERT)->get();
     }
 
     /**

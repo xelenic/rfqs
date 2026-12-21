@@ -2,6 +2,10 @@
 
 namespace App\Models;
 
+use App\Notifications\DataEntryIdle;
+use App\Notifications\DataEntryPaused;
+use App\Notifications\GmAssistantIdle;
+use App\Notifications\LineItemsDiscrepancy;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
@@ -263,6 +267,79 @@ class Setting extends Model
     public static function putMessageRoles(array $rules): void
     {
         static::put('message_roles', $rules === [] ? null : json_encode($rules));
+    }
+
+    /**
+     * The alerts that go to whole roles, which an Admin switches on or off
+     * for each role on Settings → Notifications (alertRoles()) — key => the
+     * notification, what it's called there and when it's sent. Each goes to
+     * its notification's RECIPIENT_ROLES until an Admin changes that.
+     *
+     * @var array<string, array{notification: class-string, label: string, hint: string}>
+     */
+    public const ROLE_ALERTS = [
+        LineItemsDiscrepancy::ALERT => [
+            'notification' => LineItemsDiscrepancy::class,
+            'label' => 'Line item count mismatch',
+            'hint' => 'Data Entry sent a part to finalize with more or fewer line items than Sourcing asked for.',
+        ],
+        DataEntryPaused::ALERT => [
+            'notification' => DataEntryPaused::class,
+            'label' => 'Data Entry paused',
+            'hint' => 'Someone in Data Entry paused a part, and why.',
+        ],
+        DataEntryIdle::ALERT => [
+            'notification' => DataEntryIdle::class,
+            'label' => 'Data Entry idle',
+            'hint' => 'Someone in Data Entry hasn\'t started anything for a while, with parts waiting (Idle Alert).',
+        ],
+        GmAssistantIdle::ALERT => [
+            'notification' => GmAssistantIdle::class,
+            'label' => 'GM Assistant idle',
+            'hint' => 'Someone in GM Assistant hasn\'t started anything for a while, with parts waiting (Idle Alert).',
+        ],
+    ];
+
+    /**
+     * Which roles each of ROLE_ALERTS goes to (Settings → Notifications):
+     * alert => role slugs — by slug, so renaming a role keeps its alerts.
+     * Since 2026-12-21, at the user's request (so the General Manager can
+     * stop getting Data Entry's alerts). An alert an Admin hasn't saved goes
+     * to its notification's RECIPIENT_ROLES, and the roles standing in for
+     * them (User::ROLE_STAND_INS), as it always did.
+     *
+     * @return array<string, array<int, string>>
+     */
+    public static function alertRoles(): array
+    {
+        $saved = json_decode((string) static::get('alert_roles'), true);
+        $saved = is_array($saved) ? $saved : [];
+
+        return collect(self::ROLE_ALERTS)->map(fn (array $alert, string $key) => is_array($saved[$key] ?? null)
+            ? array_values(array_filter($saved[$key], 'is_string'))
+            : collect($alert['notification']::RECIPIENT_ROLES)->flatMap(User::slugsCountingAs(...))->unique()->values()->all()
+        )->all();
+    }
+
+    /**
+     * The role slugs $alert (a key of ROLE_ALERTS) goes to — see alertRoles().
+     *
+     * @return array<int, string>
+     */
+    public static function alertRolesFor(string $alert): array
+    {
+        return self::alertRoles()[$alert] ?? [];
+    }
+
+    /**
+     * Saves which roles each alert goes to — see alertRoles(). Every one of
+     * ROLE_ALERTS is saved, an alert no role gets as none.
+     *
+     * @param  array<string, array<int, string>>  $roles
+     */
+    public static function putAlertRoles(array $roles): void
+    {
+        static::put('alert_roles', json_encode(collect(self::ROLE_ALERTS)->map(fn (array $alert, string $key) => array_values($roles[$key] ?? []))->all()));
     }
 
     /**
