@@ -4076,3 +4076,48 @@ window.renderRfqProgressChart = function () {
     document.addEventListener('DOMContentLoaded', init);
     document.addEventListener('rfqms:live-updated', init);
 })();
+
+// Idle Time report: how an idle time, or an idle with work waiting, is
+// worked out. Clicking its figure (or, inside the popup, a day, Back, or the
+// link between the two) loads PerformanceReportController::
+// gmOperationsIdleBreakdown() into #idleBreakdownModal, titled by what it
+// loaded (data-breakdown-title). Only the latest click's answer is shown, so
+// a slow one can't replace a later one.
+(function () {
+    var latest = 0;
+
+    document.addEventListener('click', function (event) {
+        var trigger = event.target.closest('[data-idle-breakdown]');
+        var modalEl = document.getElementById('idleBreakdownModal');
+        if (!trigger || !modalEl || !window.bootstrap) return;
+
+        event.preventDefault();
+        var body = modalEl.querySelector('[data-idle-breakdown-body]');
+        var heading = modalEl.querySelector('[data-idle-breakdown-heading]');
+        var request = ++latest;
+        if (heading && trigger.dataset.idleBreakdownTitle) heading.textContent = trigger.dataset.idleBreakdownTitle;
+        body.innerHTML = '<div class="text-center text-muted-soft py-5"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading…</div>';
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+
+        fetch(trigger.dataset.idleBreakdown, {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html' },
+        })
+            .then(function (response) {
+                // A redirect is the sign-in page (signed out meanwhile), not the details.
+                if (!response.ok || response.redirected) throw new Error('HTTP ' + response.status);
+                return response.text();
+            })
+            .then(function (html) {
+                if (request !== latest) return;
+                body.innerHTML = html;
+                body.scrollTop = 0;
+                var loaded = body.querySelector('[data-breakdown-title]');
+                if (heading && loaded) heading.textContent = loaded.dataset.breakdownTitle;
+            })
+            .catch(function () {
+                if (request !== latest) return;
+                body.innerHTML = '<div class="text-center text-danger py-5"><i class="bi bi-exclamation-circle"></i> Couldn\'t load how it\'s worked out. Close this and try again.</div>';
+            });
+    });
+})();

@@ -11,6 +11,7 @@ use App\Notifications\GmAssistantIdle;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Testing\TestResponse;
 
 uses(LazilyRefreshDatabase::class);
 
@@ -174,4 +175,253 @@ it('lists the RFQs that waited while they were idle, and which are still waiting
 
     test()->actingAs(userWithRole('Admin'))->get(route('admin.reports.gm-operations-idle', ['from' => '2026-12-14', 'to' => '2026-12-14']))
         ->assertSee('RFQs waiting while idle')->assertSee('RFQ1922')->assertSee('Still waiting');
+});
+
+/**
+ * The "how it's worked out" popup for $person's idle time from $from to $to, as $viewer sees it.
+ *
+ * @param  array<string, mixed>  $query
+ */
+function idleBreakdown(User $viewer, User $person, string $from, string $to, array $query = []): TestResponse
+{
+    return test()->actingAs($viewer)->get(route('admin.reports.gm-operations-idle.breakdown', ['user' => $person->id, 'from' => $from, 'to' => $to] + $query));
+}
+
+it('opens how each row\'s idle time is worked out from the report', function () {
+    $sachini = userWithRole('GMs Operations');
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 10:00');
+
+    test()->actingAs(userWithRole('General Manager'))->get(route('admin.reports.gm-operations-idle', ['from' => '2026-12-14', 'to' => '2026-12-14']))
+        ->assertOk()
+        ->assertSee('id="idleBreakdownModal"', false)
+        ->assertSee('data-idle-breakdown="'.e(route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-14', 'to' => '2026-12-14'])).'"', false);
+});
+
+it('shows a day\'s idle time as working time less active time, with its hours and stretches', function () {
+    $sachini = userWithRole('GMs Operations');
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 10:00', number: 'RFQ1931');
+    gmOperationsStretch($sachini, '2026-12-14 14:00', '2026-12-14 15:00', submitted: false, number: 'RFQ1932');
+    $viewer = userWithRole('HR Executive');
+
+    $row = idleReport($viewer, ['from' => '2026-12-14', 'to' => '2026-12-14'])['rows']->sole();
+    $response = idleBreakdown($viewer, $sachini, '2026-12-14', '2026-12-14')->assertOk();
+    $day = $response->viewData('days')->sole();
+
+    // The same figures as the report's row, and its idle stretches add up to its idle time.
+    expect($response->viewData('total'))->toMatchArray(['working' => $row['working'], 'active' => $row['active'], 'idle' => $row['idle']])
+        ->and($row['idle'])->toBe($row['working'] - $row['active'])
+        ->and((int) $day['entries']->where('kind', 'idle')->sum('seconds'))->toBe($row['idle'])
+        ->and((int) collect($day['periods'])->sum('seconds'))->toBe($row['working']);
+
+    $response->assertSee($sachini->name)
+        ->assertSee('Working time')
+        ->assertSeeText('= Idle time')
+        ->assertSeeText('Idle % = ')
+        ->assertSee($day['periods'][0]['from']->format('g:i A'))
+        ->assertSeeInOrder(['RFQ1931', 'submitted', 'RFQ1932'])
+        ->assertSee('Idle with work waiting');
+});
+
+it('says why the RFQs\' idle while they waited can add up to more than idle with work waiting', function () {
+    $sachini = userWithRole('GMs Operations');
+    $sourcing = userWithRole('Sourcing');
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 11:00', number: 'RFQ1940');
+
+    // Two parts waited at the same time, 10:30–14:00.
+    foreach (['RFQ1941', 'RFQ1942'] as $number) {
+        Rfq::factory()->create(['rfq_number' => $number, 'status' => 'Pending'])->assignees()
+            ->attach($sourcing->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 10:30'), 'gm_assistant_started_at' => idleAt('2026-12-14 14:00')]);
+    }
+
+    $response = idleBreakdown(userWithRole('Admin'), $sachini, '2026-12-14', '2026-12-14')->assertOk();
+    $waited = $response->viewData('waited');
+
+    expect($waited->pluck('label')->all())->toBe(['RFQ1941', 'RFQ1942'])
+        ->and($waited->sum('seconds'))->toBe(2 * $response->viewData('total')['idle_waiting']);
+
+    $response->assertSee('RFQ1941')->assertSee('RFQ1942')
+        ->assertSee('because two or more RFQs often waited at the same time');
+});
+
+it('adds a week\'s idle time up day by day, each day opening its own with a way back', function () {
+    $sachini = userWithRole('GMs Operations');
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 10:00');
+    $viewer = userWithRole('Admin');
+
+    $week = idleReport($viewer, ['from' => '2026-12-14', 'to' => '2026-12-16', 'by' => 'week'])['rows']->sole();
+    $response = idleBreakdown($viewer, $sachini, $week['from'], $week['to'])->assertOk();
+
+    expect($response->viewData('total'))->toMatchArray(['working' => $week['working'], 'active' => $week['active'], 'idle' => $week['idle']])
+        ->and($response->viewData('days')->pluck('date')->all())->toBe(['2026-12-14', '2026-12-15', '2026-12-16']);
+
+    $dayUrl = route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-14', 'to' => '2026-12-14', 'back_from' => '2026-12-14', 'back_to' => '2026-12-16']);
+    $response->assertSee('Day by day')->assertSee('data-idle-breakdown="'.e($dayUrl).'"', false);
+
+    idleBreakdown($viewer, $sachini, '2026-12-14', '2026-12-14', ['back_from' => '2026-12-14', 'back_to' => '2026-12-16'])
+        ->assertOk()
+        ->assertSee('Back to Dec 14 – Dec 16, 2026');
+});
+
+it('opens only for those who see the report, about someone in GMs Operations, for up to a year', function () {
+    $sachini = userWithRole('GMs Operations');
+    $admin = userWithRole('Admin');
+
+    idleBreakdown(userWithRole('Sourcing'), $sachini, '2026-12-14', '2026-12-14')->assertForbidden();
+    idleBreakdown($sachini, $sachini, '2026-12-14', '2026-12-14')->assertForbidden();
+    idleBreakdown($admin, userWithRole('Sourcing'), '2026-12-14', '2026-12-14')->assertNotFound();
+    idleBreakdown($admin, $sachini, '2026-12-14', '2026-12-12')->assertNotFound();
+    idleBreakdown($admin, $sachini, '2026-12-31', '2026-12-31')->assertNotFound();
+    idleBreakdown($admin, $sachini, 'yesterday', '2026-12-14')->assertNotFound();
+    idleBreakdown($admin, $sachini, '2026-02-30', '2026-03-01')->assertNotFound();
+    idleBreakdown($admin, $sachini, '2025-11-01', '2026-12-14')->assertNotFound();
+    idleBreakdown($admin, $sachini, '2025-12-17', '2026-12-16')->assertOk();
+});
+
+it('shows a day\'s idle with work waiting as the time RFQs waited less the time a part was started', function () {
+    $sachini = userWithRole('GMs Operations');
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 11:00', number: 'RFQ1950');
+    Rfq::factory()->create(['rfq_number' => 'RFQ1951', 'status' => 'Pending'])->assignees()
+        ->attach(userWithRole('Sourcing')->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 10:30'), 'gm_assistant_started_at' => idleAt('2026-12-14 14:00')]);
+    $viewer = userWithRole('General Manager');
+
+    $row = idleReport($viewer, ['from' => '2026-12-14', 'to' => '2026-12-14'])['rows']->sole();
+    $response = idleBreakdown($viewer, $sachini, '2026-12-14', '2026-12-14', ['show' => 'waiting'])->assertOk();
+    $day = $response->viewData('days')->sole();
+    $window = $day['waiting_windows']->sole();
+
+    // It waited while she was on RFQ1950 for a while: that part isn't idle.
+    expect($response->viewData('total')['idle_waiting'])->toBe($row['idle_waiting'])
+        ->and($window['idle'])->toBe($row['idle_waiting'])
+        ->and($window['busy'])->toBeGreaterThan(0)
+        ->and($day['waiting_working'] - $window['busy'])->toBe($row['idle_waiting'])
+        ->and($window['parts']->pluck('label')->all())->toBe(['RFQ1951'])
+        ->and($window['worked_on']->pluck('label')->all())->toBe(['RFQ1950']);
+
+    $response->assertSee('data-breakdown-title="How idle with work waiting is worked out"', false)
+        ->assertSeeText('RFQs waiting, in working hours')
+        ->assertSeeText('= Idle with work waiting')
+        ->assertSeeText('When RFQs were waiting')
+        ->assertSee('RFQ1951')
+        ->assertSee('data-idle-breakdown="'.e(route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-14', 'to' => '2026-12-14'])).'"', false);
+
+    // The idle time's popup links here, and the report opens it from the row.
+    idleBreakdown($viewer, $sachini, '2026-12-14', '2026-12-14')
+        ->assertSee('data-idle-breakdown="'.e(route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-14', 'to' => '2026-12-14', 'show' => 'waiting'])).'"', false);
+    test()->actingAs($viewer)->get(route('admin.reports.gm-operations-idle', ['from' => '2026-12-14', 'to' => '2026-12-14']))
+        ->assertSee('data-idle-breakdown="'.e(route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-14', 'to' => '2026-12-14', 'show' => 'waiting'])).'"', false);
+});
+
+it('adds a week\'s idle with work waiting up day by day, each day opening its own', function () {
+    $sachini = userWithRole('GMs Operations');
+    Rfq::factory()->create(['rfq_number' => 'RFQ1960', 'status' => 'Pending'])->assignees()
+        ->attach(userWithRole('Sourcing')->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 10:30')]);
+    $viewer = userWithRole('Admin');
+
+    $week = idleReport($viewer, ['from' => '2026-12-14', 'to' => '2026-12-16', 'by' => 'week'])['rows']->sole();
+    $response = idleBreakdown($viewer, $sachini, $week['from'], $week['to'], ['show' => 'waiting'])->assertOk();
+
+    expect($response->viewData('total')['idle_waiting'])->toBe($week['idle_waiting'])
+        ->and($response->viewData('days')->sum('idle_waiting'))->toBe($week['idle_waiting']);
+
+    $dayUrl = route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-15', 'to' => '2026-12-15', 'back_from' => '2026-12-14', 'back_to' => '2026-12-16', 'show' => 'waiting']);
+    $response->assertSee('Day by day')->assertSee('data-idle-breakdown="'.e($dayUrl).'"', false);
+
+    idleBreakdown($viewer, $sachini, '2026-12-15', '2026-12-15', ['back_from' => '2026-12-14', 'back_to' => '2026-12-16', 'show' => 'waiting'])
+        ->assertOk()
+        ->assertSee('data-idle-breakdown="'.e(route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-14', 'to' => '2026-12-16', 'show' => 'waiting'])).'"', false)
+        ->assertSee('RFQ1960')
+        ->assertSee('Still waiting');
+});
+
+it('shows how an RFQ\'s idle while it waited is worked out, piece by piece', function () {
+    $sachini = userWithRole('GMs Operations');
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 11:00', number: 'RFQ1970');
+    $waited = Rfq::factory()->create(['rfq_number' => 'RFQ1971', 'status' => 'Pending']);
+    $waited->assignees()->attach(userWithRole('Sourcing')->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 10:30')]);
+    RfqStep::factory()->create(['rfq_id' => $waited->id, 'part_number' => 1, 'step' => 'gm_assistant', 'worked_by' => $sachini->id,
+        'started_at' => idleAt('2026-12-14 14:00'), 'ended_at' => idleAt('2026-12-14 15:00'), 'ended_by_role' => true]);
+    $viewer = userWithRole('HR Executive');
+
+    $line = idleReport($viewer, ['from' => '2026-12-14', 'to' => '2026-12-14'])['waited']->firstWhere('label', 'RFQ1971');
+    $url = route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id, 'from' => '2026-12-14', 'to' => '2026-12-14', 'show' => 'rfq', 'rfq' => $waited->id, 'part' => 1]);
+    $response = test()->actingAs($viewer)->get($url)->assertOk();
+    $wait = $response->viewData('wait');
+
+    // It waited partly while she was on RFQ1970 (not idle), and partly outside her working hours (not counted).
+    expect($wait['idle'])->toBe($line['seconds'])
+        ->and($wait['waiting'] - $wait['busy'])->toBe($wait['idle'])
+        ->and($wait['segments']->pluck('kind')->unique()->sort()->values()->all())->toBe(['busy', 'idle', 'off'])
+        ->and($wait['segments']->firstWhere('kind', 'busy')['worked_on']->pluck('label')->all())->toBe(['RFQ1970'])
+        ->and([$wait['reached_because'], $wait['left_because'], $wait['started_by']?->id])->toBe(['approved', 'started', $sachini->id]);
+
+    $response->assertSee('data-breakdown-title="How idle while it waited is worked out"', false)
+        ->assertSeeText('= Idle while it waited')
+        ->assertSee('approved by the Head of Business Development')
+        ->assertSee('started by '.$sachini->name)
+        ->assertSee('Outside working hours');
+
+    // The report's line opens it, and so does the day's popup.
+    test()->actingAs($viewer)->get(route('admin.reports.gm-operations-idle', ['from' => '2026-12-14', 'to' => '2026-12-14']))
+        ->assertSee('data-idle-breakdown="'.e($url).'"', false);
+    idleBreakdown($viewer, $sachini, '2026-12-14', '2026-12-14')->assertSee('data-idle-breakdown="'.e($url).'"', false);
+});
+
+it('shows the part of an RFQ\'s wait outside the report\'s dates as not counted, over dates of any length', function () {
+    $sachini = userWithRole('GMs Operations');
+    $waiting = Rfq::factory()->create(['rfq_number' => 'RFQ1980', 'status' => 'Pending']);
+    $waiting->assignees()->attach(userWithRole('Sourcing')->id, ['part_number' => 1, 'head_of_bd_approved_at' => idleAt('2026-12-14 10:30')]);
+    $admin = userWithRole('Admin');
+
+    $response = idleBreakdown($admin, $sachini, '2026-12-15', '2026-12-15', ['show' => 'rfq', 'rfq' => $waiting->id, 'part' => 1])->assertOk();
+    $segments = $response->viewData('wait')['segments'];
+
+    expect([$segments->first()['kind'], $segments->last()['kind']])->toBe(['outside', 'outside'])
+        ->and($response->viewData('wait')['idle'])->toBe(idleReport($admin, ['from' => '2026-12-15', 'to' => '2026-12-15'])['waited']->sole()['seconds']);
+
+    $response->assertSee('Still waiting')->assertSeeText('Outside the report\'s dates');
+
+    idleBreakdown($admin, $sachini, '2026-10-01', '2026-12-16', ['show' => 'rfq', 'rfq' => $waiting->id, 'part' => 1])->assertOk();
+    idleBreakdown($admin, $sachini, '2026-12-15', '2026-12-15', ['show' => 'rfq', 'rfq' => $waiting->id, 'part' => 2])->assertNotFound();
+    idleBreakdown($admin, $sachini, '2026-12-15', '2026-12-15', ['show' => 'rfq', 'rfq' => 'x', 'part' => 1])->assertNotFound();
+    idleBreakdown(userWithRole('Sourcing'), $sachini, '2026-12-15', '2026-12-15', ['show' => 'rfq', 'rfq' => $waiting->id, 'part' => 1])->assertForbidden();
+});
+
+it('opens the summary cards\' idle time and idle with work waiting, person by person when there are several', function () {
+    $sachini = userWithRole('GMs Operations');
+    $kasun = userWithRole('GMs Operations');
+    gmOperationsStretch($sachini, '2026-12-14 09:00', '2026-12-14 10:00');
+    gmOperationsStretch($kasun, '2026-12-14 11:00', '2026-12-14 12:30', number: 'RFQ1990');
+    $viewer = userWithRole('General Manager');
+    $range = ['from' => '2026-12-14', 'to' => '2026-12-15'];
+
+    $report = idleReport($viewer, $range);
+    $ids = $report['people']->map(fn (array $person) => $person['user']->id)->values()->all();
+    $everyoneUrl = route('admin.reports.gm-operations-idle.breakdown', ['people' => $ids] + $range);
+
+    test()->actingAs($viewer)->get(route('admin.reports.gm-operations-idle', $range))
+        ->assertSee('data-idle-breakdown="'.e($everyoneUrl).'"', false)
+        ->assertSee('data-idle-breakdown="'.e(route('admin.reports.gm-operations-idle.breakdown', ['people' => $ids] + $range + ['show' => 'waiting'])).'"', false);
+
+    $response = test()->actingAs($viewer)->get($everyoneUrl)->assertOk();
+
+    expect($response->viewData('total'))->toMatchArray(['working' => $report['total']['working'], 'active' => $report['total']['active'], 'idle' => $report['total']['idle']])
+        ->and($response->viewData('rows')->map(fn (array $row) => [$row['user']->id, $row['idle']])->all())
+        ->toBe($report['people']->map(fn (array $person) => [$person['user']->id, $person['idle']])->all());
+
+    $sachinisUrl = route('admin.reports.gm-operations-idle.breakdown', ['user' => $sachini->id] + $range + ['back_people' => $ids]);
+    $response->assertSeeText('Person by person')->assertSee($kasun->name)
+        ->assertSee('data-idle-breakdown="'.e($sachinisUrl).'"', false);
+
+    test()->actingAs($viewer)->get($sachinisUrl)->assertOk()
+        ->assertSee('Back to everyone')
+        ->assertSee('data-idle-breakdown="'.e($everyoneUrl).'"', false);
+
+    test()->actingAs($viewer)->get(route('admin.reports.gm-operations-idle.breakdown', ['people' => $ids] + $range + ['show' => 'waiting']))
+        ->assertOk()
+        ->assertSee('data-breakdown-title="How idle with work waiting is worked out"', false)
+        ->assertSeeText('= Idle with work waiting');
+
+    // With one person picked, the card opens theirs.
+    test()->actingAs($viewer)->get(route('admin.reports.gm-operations-idle', $range + ['people' => [$kasun->id]]))
+        ->assertSee('data-idle-breakdown="'.e(route('admin.reports.gm-operations-idle.breakdown', ['user' => $kasun->id] + $range)).'"', false);
 });

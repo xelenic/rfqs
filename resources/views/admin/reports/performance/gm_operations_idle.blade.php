@@ -7,6 +7,11 @@
     stretches, worked and idle, in order. For Admin, the General Manager and
     HR Executive (User::canViewGmOperationsIdle()).
 
+    Clicking a row's idle time, or its idle with work waiting, or an RFQ's
+    idle while it waited, opens #idleBreakdownModal: how it's worked out
+    (gmOperationsIdleBreakdown(), _idle_breakdown, _idle_waiting_breakdown,
+    _idle_rfq_wait).
+
     Expects: $report (rows, people, total, timelines, waited), $everyone, $chosen,
     $from, $to, $by, $operationsName (what the role is called now).
 --}}
@@ -28,6 +33,10 @@
         };
         $total = $report['total'];
         $manyPeople = $report['people']->count() > 1;
+        // A summary card's popup: everyone the report covers, over its dates (up to a year).
+        $cardBreakdown = $report['people']->isNotEmpty() && \Carbon\CarbonImmutable::parse($from)->diffInDays(\Carbon\CarbonImmutable::parse($to)) < \App\Http\Controllers\Admin\PerformanceReportController::IDLE_BREAKDOWN_DAYS
+            ? fn (string $show) => route('admin.reports.gm-operations-idle.breakdown', ($manyPeople ? ['people' => $report['people']->map(fn (array $person) => $person['user']->id)->values()->all()] : ['user' => $report['people']->first()['user']->id]) + ['from' => $from, 'to' => $to] + ($show === 'waiting' ? ['show' => 'waiting'] : []))
+            : null;
         $waitedPending = $report['waited']->filter(fn (array $waited) => $waited['rfq']?->status === 'Pending')->pluck('rfq.id')->unique()->count();
         $rfqLink = function (?\App\Models\Rfq $rfq, int $part, string $label): string {
             if ($rfq === null) {
@@ -66,21 +75,28 @@
 
     <div class="row g-3 mb-3">
         @foreach ([
-            ['Working time', $duration($total['working']), trans_choice('1 working day|:count working days', $total['days'], ['count' => number_format($total['days'])]).($total['leave_days'] > 0 ? ', '.trans_choice('1 on leave|:count on leave', $total['leave_days'], ['count' => $total['leave_days']]) : ''), 'bi-clock', 'primary'],
-            ['Active time', $duration($total['active']), 'With a part started', 'bi-play-circle', 'success'],
-            ['Idle time', $duration($total['idle']), $total['working'] > 0 ? $rate($total['rate']).' of working time' : 'No working time in these dates', 'bi-hourglass-split', 'danger'],
-            ['Idle with work waiting', $duration($total['idle_waiting']), $total['working'] > 0 ? $rate($total['waiting_rate']).' of working time' : 'No working time in these dates', 'bi-inbox', 'danger'],
-            ['RFQs waiting while idle', number_format($total['waited_rfqs']), number_format($waitedPending).' still pending', 'bi-list-check', 'danger'],
-            ['Longest idle stretch', $duration($total['longest']), 'Between two parts, in working time', 'bi-pause-circle', 'warning'],
-            ['Parts submitted', number_format($total['submitted']), trans_choice('1 idle alert sent|:count idle alerts sent', $total['alerts'], ['count' => number_format($total['alerts'])]), 'bi-send-check', 'info'],
-        ] as [$figureLabel, $figure, $figureCaption, $figureIcon, $figureTone])
+            ['Working time', $duration($total['working']), trans_choice('1 working day|:count working days', $total['days'], ['count' => number_format($total['days'])]).($total['leave_days'] > 0 ? ', '.trans_choice('1 on leave|:count on leave', $total['leave_days'], ['count' => $total['leave_days']]) : ''), 'bi-clock', 'primary', null],
+            ['Active time', $duration($total['active']), 'With a part started', 'bi-play-circle', 'success', null],
+            ['Idle time', $duration($total['idle']), $total['working'] > 0 ? $rate($total['rate']).' of working time' : 'No working time in these dates', 'bi-hourglass-split', 'danger', $cardBreakdown ? ['How the idle time is worked out', $cardBreakdown('idle')] : null],
+            ['Idle with work waiting', $duration($total['idle_waiting']), $total['working'] > 0 ? $rate($total['waiting_rate']).' of working time' : 'No working time in these dates', 'bi-inbox', 'danger', $cardBreakdown ? ['How idle with work waiting is worked out', $cardBreakdown('waiting')] : null],
+            ['RFQs waiting while idle', number_format($total['waited_rfqs']), number_format($waitedPending).' still pending', 'bi-list-check', 'danger', null],
+            ['Longest idle stretch', $duration($total['longest']), 'Between two parts, in working time', 'bi-pause-circle', 'warning', null],
+            ['Parts submitted', number_format($total['submitted']), trans_choice('1 idle alert sent|:count idle alerts sent', $total['alerts'], ['count' => number_format($total['alerts'])]), 'bi-send-check', 'info', null],
+        ] as [$figureLabel, $figure, $figureCaption, $figureIcon, $figureTone, $figureBreakdown])
             <div class="col-12 col-sm-6 col-xl">
                 <div class="stat-card kpi-card h-100">
                     <div class="kpi-card-head">
                         <span class="stat-label">{{ $figureLabel }}</span>
                         <span class="stat-icon stat-icon-{{ $figureTone }}"><i class="bi {{ $figureIcon }}"></i></span>
                     </div>
-                    <div class="stat-value">{{ $figure }}</div>
+                    @if ($figureBreakdown !== null)
+                        <div class="stat-value">
+                            <button type="button" class="btn btn-link p-0 idle-breakdown-link stat-value-link" title="How it's worked out"
+                                    data-idle-breakdown-title="{{ $figureBreakdown[0] }}" data-idle-breakdown="{{ $figureBreakdown[1] }}">{{ $figure }}</button>
+                        </div>
+                    @else
+                        <div class="stat-value">{{ $figure }}</div>
+                    @endif
                     <div class="stat-caption">{{ $figureCaption }}</div>
                 </div>
             </div>
@@ -137,9 +153,15 @@
                             </td>
                             <td class="text-end">{{ $duration($row['working']) }}</td>
                             <td class="text-end">{{ $duration($row['active']) }}</td>
-                            <td class="text-end fw-semibold">{{ $duration($row['idle']) }}</td>
+                            <td class="text-end fw-semibold">
+                                <button type="button" class="btn btn-link p-0 idle-breakdown-link fw-semibold" title="How it's worked out" data-idle-breakdown-title="How the idle time is worked out"
+                                        data-idle-breakdown="{{ route('admin.reports.gm-operations-idle.breakdown', ['user' => $row['user']->id, 'from' => $row['from'], 'to' => $row['to']]) }}">{{ $duration($row['idle']) }}</button>
+                            </td>
                             <td class="text-end">{{ $rate($row['rate']) }}</td>
-                            <td class="text-end fw-semibold">{{ $duration($row['idle_waiting']) }}</td>
+                            <td class="text-end fw-semibold">
+                                <button type="button" class="btn btn-link p-0 idle-breakdown-link fw-semibold" title="How it's worked out" data-idle-breakdown-title="How idle with work waiting is worked out"
+                                        data-idle-breakdown="{{ route('admin.reports.gm-operations-idle.breakdown', ['user' => $row['user']->id, 'from' => $row['from'], 'to' => $row['to'], 'show' => 'waiting']) }}">{{ $duration($row['idle_waiting']) }}</button>
+                            </td>
                             <td class="text-end">{{ $row['longest'] > 0 ? $duration($row['longest']) : '—' }}</td>
                             <td class="text-end">{{ number_format($row['submitted']) }}</td>
                             <td class="text-end">{{ number_format($row['alerts']) }}</td>
@@ -222,7 +244,10 @@
                                     <span class="badge badge-soft-danger">Still waiting</span>
                                 @endif
                             </td>
-                            <td class="text-end">{{ $duration($waited['seconds']) }}</td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-link p-0 idle-breakdown-link" title="How it's worked out" data-idle-breakdown-title="How idle while it waited is worked out"
+                                        data-idle-breakdown="{{ route('admin.reports.gm-operations-idle.breakdown', ['user' => $waited['user']->id, 'from' => $from, 'to' => $to, 'show' => 'rfq', 'rfq' => $waited['rfq_id'], 'part' => $waited['part']]) }}">{{ $duration($waited['seconds']) }}</button>
+                            </td>
                             <td>
                                 @if ($waited['rfq'] !== null)
                                     <span class="badge {{ $waited['rfq']->statusBadgeClass() }}">{{ $waited['rfq']->statusLabel() }}</span>
@@ -319,5 +344,19 @@
         'Idle alerts: the alerts sent to Senior Operations and Admin because parts were waiting and nothing was started.',
         'Leave and half days count once HR Executive approves the attendance sheet.',
         'Pick a day (or click one) to see its stretches, worked and idle, in order.',
+        'Click an idle time, an idle with work waiting, or an RFQ\'s idle while it waited, to see how it is worked out: the working hours, each stretch worked, idle or with RFQs waiting, and the RFQs that waited.',
     ]])
+
+    {{-- How an idle time is worked out: filled by public/js/admin.js from gmOperationsIdleBreakdown(). --}}
+    <div class="modal fade" id="idleBreakdownModal" tabindex="-1" aria-labelledby="idleBreakdownTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="idleBreakdownTitle"><i class="bi bi-hourglass-split"></i> <span data-idle-breakdown-heading>How the idle time is worked out</span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" data-idle-breakdown-body></div>
+            </div>
+        </div>
+    </div>
 @endsection

@@ -98,6 +98,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::get('reports/marketing', [PerformanceReportController::class, 'marketing'])->name('reports.marketing');
     Route::get('reports/gm-rejections', [PerformanceReportController::class, 'gmRejections'])->name('reports.gm-rejections');
     Route::get('reports/gm-operations-idle', [PerformanceReportController::class, 'gmOperationsIdle'])->name('reports.gm-operations-idle');
+    Route::get('reports/gm-operations-idle/breakdown', [PerformanceReportController::class, 'gmOperationsIdleBreakdown'])->name('reports.gm-operations-idle.breakdown');
     Route::get('reports/rfq-tracking', [PerformanceReportController::class, 'rfqTracking'])->name('reports.rfq-tracking');
 
     Route::get('attendance', [AttendanceController::class, 'index'])->name('attendance.index');

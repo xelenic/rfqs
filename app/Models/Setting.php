@@ -1514,6 +1514,21 @@ class Setting extends Model
     }
 
     /**
+     * A working time of $seconds to the second — "7h 10m 30s", "39s", "0m" —
+     * where sums have to add up exactly (the idle time report's popups).
+     */
+    public static function exactDurationLabel(int $seconds): string
+    {
+        $pieces = array_filter([
+            intdiv($seconds, 3600) > 0 ? intdiv($seconds, 3600).'h' : null,
+            intdiv($seconds % 3600, 60) > 0 ? intdiv($seconds % 3600, 60).'m' : null,
+            $seconds % 60 > 0 ? ($seconds % 60).'s' : null,
+        ]);
+
+        return $pieces === [] ? '0m' : implode(' ', $pieces);
+    }
+
+    /**
      * How long an elapsed (clock) time of $seconds reads — "24s", "16m",
      * "3h 5m", "2d 17h": days once it runs past one, since it counts nights
      * and days off too.

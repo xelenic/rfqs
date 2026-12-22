@@ -44,6 +44,12 @@ class PerformanceReportController extends Controller
     private const PER_PAGE = 50;
 
     /**
+     * The most days an idle time's "how it's worked out" popup covers, a
+     * summary card's dates included (gmOperationsIdleBreakdown()): a year.
+     */
+    public const IDLE_BREAKDOWN_DAYS = 366;
+
+    /**
      * How the tracking sheet can be ordered.
      *
      * @var array<string, string>
@@ -425,6 +431,100 @@ class PerformanceReportController extends Controller
             'to' => $to,
             'by' => $by,
             'operationsName' => Role::findBySlug('GMs Operations')->name ?? 'GMs Operations',
+        ]);
+    }
+
+    /**
+     * How one row's idle time on the idle time report is worked out — the
+     * popup opened by clicking it (public/js/admin.js loads this into
+     * #idleBreakdownModal): for one person in GMs Operations (?user) and
+     * the row's dates (?from, ?to; at most IDLE_BREAKDOWN_DAYS, none after
+     * today), a single day's working hours, stretches worked and idle in
+     * order, and the RFQs that waited; or, for a week or a month, each day's
+     * figures, a day opening its own. With ?show=waiting it's idle with
+     * work waiting instead: when parts waited in working hours, less the
+     * time they had a part started. With ?show=rfq&rfq=…&part=… it's that
+     * part's "Idle while it waited" over the report's dates, however many
+     * (PerformanceReports::gmOperationsWaitedPart()). ?back_from and ?back_to are the week
+     * or month a day was opened from, for its Back button. A summary card
+     * asks with ?people[] instead of ?user when it covers several people:
+     * then it's each person's figures (_idle_team_breakdown), a person
+     * opening their own, with ?back_people[] for their Back button.
+     * Anything else is a 404, so the popup never shows a redirect.
+     */
+    public function gmOperationsIdleBreakdown(Request $request): View
+    {
+        abort_unless($request->user()->canViewGmOperationsIdle(), 403, 'Your role can\'t see the GMs Operations idle time report.');
+
+        $isDate = fn (mixed $value) => is_string($value) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $pieces) === 1 && checkdate((int) $pieces[2], (int) $pieces[3], (int) $pieces[1]);
+        $from = $request->query('from');
+        $to = $request->query('to');
+        $everyone = PerformanceReports::people('GMs Operations');
+        $ids = fn (mixed $list) => collect(is_array($list) ? $list : [])->map(fn (mixed $id) => (int) $id)->filter()->unique()->all();
+        $team = $request->has('user') ? collect() : $everyone->whereIn('id', $ids($request->query('people')))->values();
+        $person = $request->has('user') ? $everyone->firstWhere('id', (int) $request->query('user')) : ($team->count() === 1 ? $team->first() : null);
+        $show = in_array($request->query('show'), ['waiting', 'rfq'], true) ? $request->query('show') : 'idle';
+        $operationsName = Role::findBySlug('GMs Operations')->name ?? 'GMs Operations';
+
+        abort_unless(($person !== null || $team->count() > 1) && $isDate($from) && $isDate($to) && $from <= $to && $from <= Setting::today(), 404);
+        abort_if($person === null && $show === 'rfq', 404);
+
+        // One RFQ's wait: over the report's own dates, however many, since it only looks at the days it waited.
+        if ($show === 'rfq') {
+            $rfqId = filter_var($request->query('rfq'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $part = filter_var($request->query('part'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $wait = $rfqId !== false && $part !== false ? (new PerformanceReports)->gmOperationsWaitedPart($person, $from, min($to, Setting::today()), $rfqId, $part) : null;
+
+            abort_if($wait === null, 404);
+
+            return view('admin.reports.performance._idle_breakdown', [
+                'person' => $person,
+                'from' => $from,
+                'to' => min($to, Setting::today()),
+                'days' => collect(),
+                'total' => [],
+                'waited' => collect(),
+                'back' => null,
+                'backPeople' => null,
+                'show' => 'rfq',
+                'wait' => $wait,
+                'operationsName' => $operationsName,
+            ]);
+        }
+
+        abort_if(CarbonImmutable::parse($from)->diffInDays(CarbonImmutable::parse($to)) >= self::IDLE_BREAKDOWN_DAYS, 404);
+
+        // Several people: each one's figures, a person opening their own.
+        if ($person === null) {
+            $report = (new PerformanceReports)->gmOperationsIdleTime($team, $from, $to);
+
+            return view('admin.reports.performance._idle_team_breakdown', [
+                'from' => $from,
+                'to' => min($to, Setting::today()),
+                'rows' => $report['people'],
+                'total' => $report['total'],
+                'show' => $show,
+                'operationsName' => $operationsName,
+            ]);
+        }
+
+        $back = $isDate($request->query('back_from')) && $isDate($request->query('back_to')) && $request->query('back_from') < $request->query('back_to')
+            ? ['from' => $request->query('back_from'), 'to' => $request->query('back_to')]
+            : null;
+        $backPeople = $everyone->whereIn('id', $ids($request->query('back_people')))->pluck('id')->values()->all();
+        $report = (new PerformanceReports)->gmOperationsIdleTime(collect([$person]), $from, $to);
+
+        return view('admin.reports.performance._idle_breakdown', [
+            'person' => $person,
+            'from' => $from,
+            'to' => min($to, Setting::today()),
+            'days' => $report['days']->get($person->id, collect()),
+            'total' => $report['total'],
+            'waited' => $report['waited'],
+            'back' => $back,
+            'backPeople' => count($backPeople) > 1 ? $backPeople : null,
+            'show' => $show,
+            'operationsName' => $operationsName,
         ]);
     }
 

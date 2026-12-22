@@ -973,7 +973,9 @@ class PerformanceReports
      *   idle stretch (working seconds between two parts, across lunch);
      * - idle_waiting: the part of idle when a part was waiting for GMs
      *   Operations, not yet started by anyone (gmOperationsWaiting()), with
-     *   its share of working;
+     *   its share of working; waiting_working is all the working time parts
+     *   waited, busy or not, and a day's waiting_windows are those stretches
+     *   (joined), each with how much of it they were busy and on what;
      * - waited / waited_rfqs: the parts that waited while they were idle,
      *   with that idle time, and how many RFQs those are;
      * - submitted: their stretches they ended by submitting (ended_by_role);
@@ -984,9 +986,12 @@ class PerformanceReports
      * one with the parts waiting in it), and waited: each part that waited
      * while a person was idle, one line per person, with when it reached the
      * step, when it left (null while still waiting) and their idle seconds.
+     * days holds each person's days (by user id), each with its working
+     * periods, counted_until (today: now) and entries, for the "how it's
+     * worked out" popup (PerformanceReportController::gmOperationsIdleBreakdown()).
      *
      * @param  Collection<int, User>  $people
-     * @return array{rows: Collection<int, array<string, mixed>>, people: Collection<int, array<string, mixed>>, total: array<string, mixed>, timelines: Collection<int, array<string, mixed>>, waited: Collection<int, array<string, mixed>>}
+     * @return array{rows: Collection<int, array<string, mixed>>, people: Collection<int, array<string, mixed>>, total: array<string, mixed>, timelines: Collection<int, array<string, mixed>>, waited: Collection<int, array<string, mixed>>, days: Collection<int, Collection<int, array<string, mixed>>>}
      */
     public function gmOperationsIdleTime(Collection $people, string $from, string $to, string $by = 'day'): array
     {
@@ -1029,6 +1034,7 @@ class PerformanceReports
         $rows = collect();
         $summaries = collect();
         $timelines = collect();
+        $days = collect();
 
         foreach ($people as $person) {
             $theirStretches = $stretches->get($person->id, collect());
@@ -1055,6 +1061,7 @@ class PerformanceReports
                 $timelines->push(['user' => $person] + $daily->first());
             }
 
+            $days->put($person->id, $daily);
             $summaries->push(['user' => $person] + $this->idleTotals($daily));
         }
 
@@ -1062,6 +1069,7 @@ class PerformanceReports
         $waited = $summaries
             ->flatMap(fn (array $summary) => collect($summary['waited'])->map(fn (int $seconds, string $key) => [
                 'user' => $summary['user'],
+                'rfq_id' => $partsByKey[$key]['rfq_id'],
                 'rfq' => $partsByKey[$key]['rfq'],
                 'part' => $partsByKey[$key]['part_number'],
                 'label' => $partsByKey[$key]['label'],
@@ -1078,6 +1086,95 @@ class PerformanceReports
             'total' => $this->idleTotals($summaries),
             'timelines' => $timelines,
             'waited' => $waited,
+            'days' => $days,
+        ];
+    }
+
+    /**
+     * How one part's "Idle while it waited" on $person's idle time report,
+     * from $from to $to, is worked out, or null if it didn't wait at GMs
+     * Operations' step then. Its wait (gmOperationsWaitingParts(): when and
+     * why it reached the step and stopped waiting, and who started it) in
+     * order, as segments: idle (their working time with nothing started),
+     * busy (working time they had another part started, with which) and off
+     * (outside their working hours), with outside (before or after these
+     * dates) at either end. waiting is the working time it waited, busy the
+     * part of it they were working, and idle the rest: the report's figure.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function gmOperationsWaitedPart(User $person, string $from, string $to, int $rfqId, int $partNumber): ?array
+    {
+        $zone = Setting::timezone();
+        $now = CarbonImmutable::now($zone);
+        [$rangeStart] = $this->dayBounds($from);
+        [, $rangeEnd] = $this->dayBounds($to);
+        $wait = $this->gmOperationsWaitingParts($rangeStart, $rangeEnd, $now)
+            ->first(fn (array $part) => $part['rfq_id'] === $rfqId && $part['part_number'] === $partNumber);
+
+        if ($wait === null) {
+            return null;
+        }
+
+        $moment = fn (int $at) => CarbonImmutable::createFromTimestamp($at, $zone);
+        $report = $this->gmOperationsIdleTime(collect([$person]), $moment($wait['from'])->toDateString(), $moment($wait['to'])->toDateString());
+        // A day's last second (dayBounds()) reads as the midnight it is.
+        $moment = fn (int $at) => $moment($at)->format('H:i:s') === '23:59:59' ? $moment($at + 1) : $moment($at);
+        $days = $report['days']->get($person->id, collect());
+        $periods = $days->flatMap(fn (array $day) => collect($day['periods'])->map(fn (array $period) => [$period['from']->getTimestamp(), $period['to']->getTimestamp()]))->all();
+        $stretches = $days->flatMap(fn (array $day) => $day['entries']->where('kind', 'active')->map(fn (array $entry) => [
+            $entry['from']->getTimestamp(), $entry['to']->getTimestamp(), ['rfq' => $entry['rfq'], 'part' => $entry['part'], 'label' => $entry['label']],
+        ]))->values();
+
+        // Cut the wait wherever working hours or their stretches start or end, and say what each piece was.
+        $cuts = collect([$wait['from'], $wait['to']])
+            ->merge(collect($periods)->flatten())
+            ->merge($stretches->flatMap(fn (array $stretch) => [$stretch[0], $stretch[1]]))
+            ->filter(fn (int $at) => $at >= $wait['from'] && $at <= $wait['to'])
+            ->unique()
+            ->sort()
+            ->values();
+        $segments = [];
+
+        foreach ($cuts->sliding(2) as $pair) {
+            [$pieceFrom, $pieceTo] = $pair->values()->all();
+            $working = collect($periods)->contains(fn (array $period) => $period[0] <= $pieceFrom && $pieceTo <= $period[1]);
+            $workedOn = $working ? $stretches->filter(fn (array $stretch) => $stretch[0] <= $pieceFrom && $pieceTo <= $stretch[1])->map(fn (array $stretch) => $stretch[2])->unique('label')->values() : collect();
+            $kind = ! $working ? 'off' : ($workedOn->isNotEmpty() ? 'busy' : 'idle');
+            $last = count($segments) - 1;
+
+            if ($last >= 0 && $segments[$last]['kind'] === $kind && $segments[$last]['to'] === $pieceFrom && $segments[$last]['worked_on']->pluck('label')->all() === $workedOn->pluck('label')->all()) {
+                $segments[$last]['to'] = $pieceTo;
+            } else {
+                $segments[] = ['kind' => $kind, 'from' => $pieceFrom, 'to' => $pieceTo, 'worked_on' => $workedOn];
+            }
+        }
+
+        $left = $wait['left'] ?? $now->getTimestamp();
+        $segments = collect([
+            ...($wait['reached'] < $wait['from'] ? [['kind' => 'outside', 'from' => $wait['reached'], 'to' => $wait['from'], 'worked_on' => collect()]] : []),
+            ...$segments,
+            ...($left > $wait['to'] ? [['kind' => 'outside', 'from' => $wait['to'], 'to' => $left, 'worked_on' => collect()]] : []),
+        ])->map(fn (array $segment) => ['from' => $moment($segment['from']), 'to' => $moment($segment['to']), 'seconds' => $segment['to'] - $segment['from']] + $segment);
+        $line = $report['waited']->first(fn (array $waited) => $waited['rfq_id'] === $rfqId && $waited['part'] === $partNumber);
+        $rfq = $line['rfq'] ?? Rfq::query()->find($rfqId);
+
+        return [
+            'rfq' => $rfq,
+            'part' => $partNumber,
+            'label' => $rfq?->partNumberLabel($partNumber) ?? 'An RFQ since removed',
+            'reached' => $moment($wait['reached']),
+            'reached_because' => $wait['reached_because'],
+            'left' => $wait['left'] !== null ? $moment($wait['left']) : null,
+            'left_because' => $wait['left_because'],
+            'started_by' => $wait['started_by'] !== null ? User::query()->find($wait['started_by']) : null,
+            'stopped_as' => $wait['stopped_as'],
+            'counted_from' => $moment($wait['from']),
+            'counted_to' => $moment($wait['to']),
+            'segments' => $segments,
+            'waiting' => (int) $segments->whereIn('kind', ['idle', 'busy'])->sum('seconds'),
+            'busy' => (int) $segments->where('kind', 'busy')->sum('seconds'),
+            'idle' => (int) $segments->where('kind', 'idle')->sum('seconds'),
         ];
     }
 
@@ -1094,8 +1191,8 @@ class PerformanceReports
      */
     private function idleDay(User $person, string $day, Collection $stretches, Collection $alerts, array $book, CarbonImmutable $now, array $waiting = [], ?Collection $waitingParts = null): ?array
     {
-        [$start, $end] = $this->dayBounds($day);
-        $end = min($end, $now);
+        [$start, $dayEnd] = $this->dayBounds($day);
+        $end = min($dayEnd, $now);
         $scheduled = $end > $start ? Setting::workingPeriodsBetween($start, $end, $person->id) : [];
 
         if ($scheduled === []) {
@@ -1129,6 +1226,32 @@ class PerformanceReports
                 ->sum(fn (array $interval) => $this->overlapSeconds($periods, $interval[0], $interval[1]))])
             ->filter()
             ->all();
+
+        // When at least one part waited, in their working hours, and how much of that they had a part started.
+        $waitingWindows = collect($waiting)
+            ->map(fn (array $interval) => $this->piecesWithin($periods, max($interval[0], $start->getTimestamp()), min($interval[1], $end->getTimestamp())))
+            ->filter()
+            ->map(function (array $pieces) use ($busy, $worked, $theDaysParts): array {
+                $overlaps = fn (int $from, int $to) => collect($pieces)->sum(fn (array $piece) => max(0, min($to, $piece[1]) - max($from, $piece[0]))) > 0;
+                $windowWorking = (int) collect($pieces)->sum(fn (array $piece) => $piece[1] - $piece[0]);
+                $windowBusy = (int) collect($pieces)->sum(fn (array $piece) => $this->overlapSeconds($busy, $piece[0], $piece[1]));
+
+                return [
+                    'from' => CarbonImmutable::createFromTimestamp($pieces[0][0], Setting::timezone()),
+                    'to' => CarbonImmutable::createFromTimestamp(end($pieces)[1], Setting::timezone()),
+                    'working' => $windowWorking,
+                    'busy' => $windowBusy,
+                    'idle' => $windowWorking - $windowBusy,
+                    'parts' => $theDaysParts->filter(fn (array $part) => $overlaps($part['from'], $part['to']))
+                        ->map(fn (array $part) => ['rfq' => $part['rfq'], 'part' => $part['part_number'], 'label' => $part['label']])
+                        ->values(),
+                    'worked_on' => $worked->filter(fn (array $stretch) => $overlaps($stretch[0], $stretch[1]))
+                        ->map(fn (array $stretch) => ['rfq' => $stretch[2]->rfq, 'part' => $stretch[2]->part_number, 'label' => $stretch[2]->rfq !== null ? $stretch[2]->rfq->partNumberLabel($stretch[2]->part_number) : 'An RFQ since removed'])
+                        ->unique('label')
+                        ->values(),
+                ];
+            })
+            ->values();
 
         // Idle stretches: the gaps between parts within the working day, as working time.
         $gaps = [];
@@ -1171,6 +1294,8 @@ class PerformanceReports
             'active' => $active,
             'idle' => $working - $active,
             'idle_waiting' => $idleWaiting,
+            'waiting_working' => (int) $waitingWindows->sum('working'),
+            'waiting_windows' => $waitingWindows,
             'waited' => $waited,
             'longest' => (int) collect($gaps)->max('seconds'),
             'submitted' => $stretches->filter(fn (RfqStep $stretch) => $stretch->ended_by_role && $stretch->ended_at !== null
@@ -1180,6 +1305,12 @@ class PerformanceReports
             'leave_days' => $onLeave ? 1 : 0,
             'unmarked_days' => $status === Attendance::UNMARKED ? 1 : 0,
             'time_off' => $timeOff !== null ? Attendance::timeOffLabelOf($status) : null,
+            'periods' => collect($periods)->map(fn (array $period) => [
+                'from' => CarbonImmutable::createFromTimestamp($period[0], Setting::timezone()),
+                'to' => CarbonImmutable::createFromTimestamp($period[1], Setting::timezone()),
+                'seconds' => $period[1] - $period[0],
+            ])->all(),
+            'counted_until' => $end < $dayEnd ? $end->setTimezone(Setting::timezone()) : null,
             'entries' => $entries,
         ];
     }
@@ -1192,7 +1323,7 @@ class PerformanceReports
      * with how many RFQs those are (waited_rfqs).
      *
      * @param  Collection<int, array<string, mixed>>  $rows
-     * @return array{working: int, active: int, idle: int, rate: ?float, idle_waiting: int, waiting_rate: ?float, waited: array<string, int>, waited_rfqs: int, longest: int, submitted: int, alerts: int, days: int, leave_days: int, unmarked_days: int}
+     * @return array{working: int, active: int, idle: int, rate: ?float, idle_waiting: int, waiting_rate: ?float, waiting_working: int, waited: array<string, int>, waited_rfqs: int, longest: int, submitted: int, alerts: int, days: int, leave_days: int, unmarked_days: int}
      */
     private function idleTotals(Collection $rows): array
     {
@@ -1214,6 +1345,7 @@ class PerformanceReports
             'rate' => $working > 0 ? round($idle / $working * 100, 2) : null,
             'idle_waiting' => $idleWaiting,
             'waiting_rate' => $working > 0 ? round($idleWaiting / $working * 100, 2) : null,
+            'waiting_working' => (int) $rows->sum('waiting_working'),
             'waited' => $waited,
             'waited_rfqs' => collect(array_keys($waited))->map(fn (string $key) => strtok($key, '|'))->unique()->count(),
             'longest' => (int) $rows->max('longest'),
@@ -1249,9 +1381,12 @@ class PerformanceReports
      * else its Submit, else being stopped (the part's or the RFQ's status
      * change), else now. Only each part's latest round is known: an earlier
      * round's wait, before a return, is lost. reached and left are uncut;
-     * left is null while it's still waiting.
+     * left is null while it's still waiting. reached_because is approved,
+     * resumed or returned; left_because is started (by started_by, a user
+     * id, when a stretch says who), submitted, stopped (stopped_as: the
+     * part's or the RFQ's status) or waiting.
      *
-     * @return Collection<int, array{rfq_id: int, part_number: int, from: int, to: int, reached: int, left: ?int}>
+     * @return Collection<int, array{rfq_id: int, part_number: int, from: int, to: int, reached: int, left: ?int, reached_because: string, left_because: string, started_by: ?int, stopped_as: ?string}>
      */
     private function gmOperationsWaitingParts(CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $now): Collection
     {
@@ -1273,17 +1408,18 @@ class PerformanceReports
         $starts = RfqStep::query()
             ->where('step', 'gm_assistant')
             ->whereIn('rfq_id', $parts->pluck('rfq_id')->unique())
-            ->get(['rfq_id', 'part_number', 'started_at'])
+            ->get(['rfq_id', 'part_number', 'started_at', 'worked_by'])
             ->groupBy(fn (RfqStep $stretch) => $stretch->rfq_id.'|'.$stretch->part_number);
         $at = fn (?string $time) => $time !== null ? CarbonImmutable::parse($time, $appZone)->getTimestamp() : null;
         $waits = collect();
 
         foreach ($parts as $part) {
             $arrived = $at($part->head_of_bd_approved_at);
-            $firstStart = collect([
-                ...$starts->get($part->rfq_id.'|'.$part->part_number, collect())->map(fn (RfqStep $stretch) => $stretch->started_at->getTimestamp()),
-                $at($part->gm_assistant_started_at),
-            ])->filter(fn (?int $time) => $time !== null && $time >= $arrived)->min();
+            $start = collect([
+                ...$starts->get($part->rfq_id.'|'.$part->part_number, collect())->map(fn (RfqStep $stretch) => ['at' => $stretch->started_at->getTimestamp(), 'by' => $stretch->worked_by]),
+                ['at' => $at($part->gm_assistant_started_at), 'by' => null],
+            ])->filter(fn (array $start) => $start['at'] !== null && $start['at'] >= $arrived)->sortBy([['at', 'asc'], [fn (array $one, array $other) => ($one['by'] === null) <=> ($other['by'] === null)]])->first();
+            $firstStart = $start['at'] ?? null;
 
             $stillWaiting = $firstStart === null && $part->gm_assistant_completed_at === null
                 && $part->part_status === null && $part->rfq_status === 'Pending';
@@ -1298,15 +1434,26 @@ class PerformanceReports
             }
 
             // Waiting again from a later resume or return, if it came before it left.
-            $arrived = collect([$arrived, $at($part->part_status === null ? $part->part_status_changed_at : null), $at($part->rejected_at)])
+            $arrivals = collect(['approved' => $arrived, 'resumed' => $at($part->part_status === null ? $part->part_status_changed_at : null), 'returned' => $at($part->rejected_at)])
                 ->filter(fn (?int $time) => $time !== null && $time < $left)
-                ->max();
+                ->sortDesc();
+            $reached = $arrivals->keys()->first() ?? 'approved';
+            $arrived = $arrivals->first() ?? $left;
             $waitFrom = max($arrived, $from->getTimestamp());
             $waitTo = min($left, $to->getTimestamp(), $now->getTimestamp());
 
             if ($waitFrom < $waitTo) {
                 $waits->push(['rfq_id' => (int) $part->rfq_id, 'part_number' => (int) $part->part_number, 'from' => $waitFrom, 'to' => $waitTo,
-                    'reached' => $arrived, 'left' => $stillWaiting ? null : $left]);
+                    'reached' => $arrived, 'left' => $stillWaiting ? null : $left,
+                    'reached_because' => $reached,
+                    'left_because' => match (true) {
+                        $stillWaiting => 'waiting',
+                        $firstStart !== null => 'started',
+                        $part->gm_assistant_completed_at !== null => 'submitted',
+                        default => 'stopped',
+                    },
+                    'started_by' => $start['by'] ?? null,
+                    'stopped_as' => $firstStart === null && ! $stillWaiting && $part->gm_assistant_completed_at === null ? ($part->part_status ?? $part->rfq_status) : null]);
             }
         }
 
@@ -1399,6 +1546,21 @@ class PerformanceReports
         }
 
         return $merged;
+    }
+
+    /**
+     * The pieces of $periods (Unix timestamps) that fall from $from to $to.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $periods
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function piecesWithin(array $periods, int $from, int $to): array
+    {
+        return collect($periods)
+            ->map(fn (array $period) => [max($from, $period[0]), min($to, $period[1])])
+            ->filter(fn (array $piece) => $piece[0] < $piece[1])
+            ->values()
+            ->all();
     }
 
     /**

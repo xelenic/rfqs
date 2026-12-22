@@ -8129,3 +8129,116 @@ tr.is-deactivated > td:not(:last-child) {
 .document-guide-roles .list-group-item.active .badge {
   font-weight: 700;
 }
+
+/* Idle Time report: an idle time is a link-like button opening how it's
+   worked out (#idleBreakdownModal) — the sum in a box, then numbered steps. */
+.idle-breakdown-link {
+  color: inherit;
+  font-size: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  vertical-align: baseline;
+}
+
+.idle-breakdown-link:hover,
+.idle-breakdown-link:focus-visible {
+  color: var(--rfq-primary);
+}
+
+.idle-sum {
+  border: 1px solid var(--rfq-border);
+  border-radius: var(--rfq-radius);
+  background: var(--rfq-primary-soft);
+  padding: 0.75rem 1rem;
+  max-width: 26rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.idle-sum-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.15rem 0;
+}
+
+.idle-sum-row.is-result {
+  border-top: 1px solid var(--rfq-border);
+  margin-top: 0.3rem;
+  padding-top: 0.4rem;
+  font-weight: 700;
+  color: var(--rfq-danger);
+}
+
+.idle-sum-sign {
+  display: inline-block;
+  width: 1rem;
+  font-weight: 700;
+}
+
+.idle-sum-rate {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--rfq-text-muted);
+}
+
+.idle-breakdown-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+}
+
+.idle-step {
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  background: var(--rfq-primary-soft);
+  color: var(--rfq-primary);
+}
+
+.idle-periods {
+  margin-bottom: 0.4rem;
+  padding-left: 1.2rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.idle-breakdown-table {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.idle-breakdown-table tr.is-idle > td {
+  background: color-mix(in srgb, var(--rfq-danger) 5%, transparent);
+}
+
+/* Idle Time report, one RFQ's wait (_idle_rfq_wait): when it reached the
+   step, when it stopped waiting and how long, label beside value. */
+.idle-wait-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.idle-wait-facts dt {
+  font-weight: 600;
+  color: var(--rfq-text-muted);
+}
+
+.idle-wait-facts dd {
+  margin: 0;
+}
+
+/* A summary card's figure that opens how it's worked out keeps the card's size and weight. */
+.stat-card .stat-value-link {
+  font-weight: inherit;
+  line-height: inherit;
+}
