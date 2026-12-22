@@ -537,6 +537,33 @@ class User extends Authenticatable
     }
 
     /**
+     * Whether this person uploads the Documentation page's documents and
+     * gives them to roles (Admin\DocumentController) — Admin's to begin with.
+     */
+    public function canManageDocuments(): bool
+    {
+        return $this->can('documents.manage');
+    }
+
+    /**
+     * Whether the Documentation page is in their sidebar: they manage the
+     * documents, or one is given to one of their roles.
+     */
+    public function seesDocumentation(): bool
+    {
+        return $this->canManageDocuments() || Document::query()->assignedTo($this)->exists();
+    }
+
+    /**
+     * How many of the documents given to their roles they haven't marked
+     * read — the count on the sidebar's Documentation link.
+     */
+    public function unreadDocumentCount(): int
+    {
+        return Document::query()->assignedTo($this)->unreadBy($this)->count();
+    }
+
+    /**
      * Whether this person can send a Sourcing part, still with Sourcing, back
      * to Senior Operations to assign again (RfqController::returnSeniorOps())
      * — on the member's behalf; Admin's alone to begin with. Sourcing's own

@@ -54,6 +54,19 @@
                         <span class="nav-link-count" title="{{ $unreadMessages }} unread">{{ $unreadMessages }}</span>
                     @endif
                 </a>
+                {{-- Documentation (Admin\DocumentController): for whoever manages the
+                     documents (documents.manage), and anyone given one through
+                     their role — with how many of theirs they haven't marked read. --}}
+                @if (auth()->user()->seesDocumentation())
+                    @php $unreadDocuments = auth()->user()->unreadDocumentCount(); @endphp
+                    <a href="{{ route('admin.documents.index') }}" class="nav-link {{ request()->routeIs('admin.documents.*') ? 'active' : '' }}">
+                        <i class="bi bi-journal-bookmark"></i>
+                        <span class="nav-link-label">Documentation</span>
+                        @if ($unreadDocuments > 0)
+                            <span class="nav-link-count" title="{{ $unreadDocuments }} not read yet">{{ $unreadDocuments }}</span>
+                        @endif
+                    </a>
+                @endif
 
                 @can('rfqs.view')
                     @if (auth()->user()->hasRole('Admin'))

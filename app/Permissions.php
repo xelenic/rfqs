@@ -73,6 +73,7 @@ final class Permissions
             'settings.manage' => ['label' => 'Application settings', 'hint' => 'Settings\' own tabs: application, WC validation, RFQ numbers, working hours, half day, targets, idle alerts, extra hours and messaging.', 'roles' => ['admin']],
             'job-categories.manage' => ['label' => 'Job categories', 'hint' => 'Add, edit and delete the job categories the Assign Sourcing wizard offers.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'gms-operations']],
             'message-groups.manage' => ['label' => 'Group chats', 'hint' => 'Set up, change and delete group chats in Messages.', 'roles' => ['admin']],
+            'documents.manage' => ['label' => 'Documentation', 'hint' => 'Upload documents, give each to roles, and see who has read them.', 'roles' => ['admin']],
         ],
         'System' => [
             'logs.view' => ['label' => 'Logs', 'hint' => 'Read and download the application\'s log files.', 'roles' => ['admin']],

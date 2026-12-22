@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AttendanceController;
 use App\Http\Controllers\Admin\BackupController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DocumentController;
 use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\JobCategoryController;
 use App\Http\Controllers\Admin\LivePulseController;
@@ -105,6 +106,18 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::put('attendance/{sheet}', [AttendanceController::class, 'update'])->name('attendance.update');
     Route::patch('attendance/{sheet}/approve', [AttendanceController::class, 'approve'])->name('attendance.approve');
     Route::patch('attendance/{sheet}/return', [AttendanceController::class, 'sendBack'])->name('attendance.return');
+
+    // Documentation (Document): uploaded, and put in each role's step-by-step guide (App\DocumentGuides), with documents.manage; read by those roles in order — see DocumentController.
+    Route::get('documentation', [DocumentController::class, 'index'])->name('documents.index');
+    Route::post('documentation', [DocumentController::class, 'store'])->name('documents.store');
+    Route::post('documentation/guides/{role}', [DocumentController::class, 'addStep'])->name('documents.guides.add');
+    Route::patch('documentation/guides/{role}/{document}', [DocumentController::class, 'moveStep'])->name('documents.guides.move');
+    Route::delete('documentation/guides/{role}/{document}', [DocumentController::class, 'removeStep'])->name('documents.guides.remove');
+    Route::get('documentation/{document}', [DocumentController::class, 'show'])->name('documents.show');
+    Route::get('documentation/{document}/file', [DocumentController::class, 'file'])->name('documents.file');
+    Route::patch('documentation/{document}/read', [DocumentController::class, 'markRead'])->name('documents.read');
+    Route::put('documentation/{document}', [DocumentController::class, 'update'])->name('documents.update');
+    Route::delete('documentation/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
 
     // The job categories (JobCategory) the Assign Sourcing wizard offers — job-categories.manage, see JobCategoryController.
     Route::get('categories', [JobCategoryController::class, 'index'])->name('categories.index');

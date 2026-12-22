@@ -8091,3 +8091,41 @@ tr.is-deactivated > td:not(:last-child) {
 .day-log tr.is-picked > td {
   background: var(--rfq-primary-soft);
 }
+
+/* Documentation guides: a numbered circle for each step — a tick once it's
+   read — the next step picked out, and those still locked faded. */
+.document-step-number {
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.85rem;
+  background: var(--rfq-primary-soft);
+  color: var(--rfq-primary-dark);
+}
+
+.document-step-number.is-read {
+  background: #d1f2dd;
+  color: #15803d;
+}
+
+.document-step-locked .document-step-number {
+  background: var(--rfq-bg);
+  color: #94a3b8;
+}
+
+.document-step-locked {
+  opacity: 0.75;
+}
+
+.document-step-next {
+  box-shadow: inset 3px 0 0 var(--rfq-primary);
+}
+
+.document-guide-roles .list-group-item.active .badge {
+  font-weight: 700;
+}
