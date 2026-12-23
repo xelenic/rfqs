@@ -136,7 +136,7 @@
         })->push("day {$tierFrom} on: ".\App\Models\Setting::kpiSettledRate())->join(', ');
     @endphp
     @include('admin.reports.performance._how_counted', ['points' => [
-        'a — Working days: the days of their working week in the month that aren\'t company holidays (Settings → Monthly KPI), from the day they joined (their user page), and before any deactivation. In the month we\'re in, up to today.',
+        'a — Working days: the days of their working week in the month that aren\'t company holidays (Settings → Monthly KPI) or a full-day leave HR Executive approved, from the day they joined (their user page), and before any deactivation. In the month we\'re in, up to today.',
         "b — Expected RFQs: worked out day by day, by how many working days they'd been with the company that day ({$tierText} a day). Without a join date, every day expects the full rate.",
         'c — RFQs received: the RFQs they were given a part of in the month, from when they first had it. d — Quotations completed: the RFQs they finalized in the month.',
         'e and f — d as a percentage of b, and of c; 0 when there\'s nothing to divide by.',

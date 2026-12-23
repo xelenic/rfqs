@@ -345,6 +345,19 @@ it('counts days before attendance started, and everything while it\'s off', func
     expect($rfq->timeSpent()['roles']['Sourcing'])->toMatchArray(['seconds' => 7200, 'awaiting' => 0]);
 });
 
+it('counts a leave HR Executive approved even while attendance is off, or before it started', function () {
+    ['riley' => $riley, 'rfq' => $rfq] = rileysMorning();
+    makeSheet(userWithRole('HBDs Operations'), '2026-10-05', [$riley->id => 'Sick leave']);
+    approveSheetAsHr('2026-10-05');
+
+    Setting::put('attendance_since', null);
+    expect($rfq->refresh()->timeSpent()['roles']['Sourcing'])->toMatchArray(['seconds' => 0, 'absent' => 7200]);
+
+    Setting::put('attendance_since', '2026-11-01');
+    expect($rfq->refresh()->timeSpent()['roles']['Sourcing'])->toMatchArray(['seconds' => 0, 'absent' => 7200])
+        ->and(Attendance::statusIn(Attendance::book([$riley->id]), $riley->id, '2026-10-06'))->toBe(Attendance::PRESENT);
+});
+
 it('credits Data Entry\'s time to whoever started on it, by their attendance', function () {
     ['rfq' => $rfq] = rileysMorning();
     $dataEntry = userWithRole('Data Entry');

@@ -122,6 +122,6 @@
         'Completed: the RFQs the person sent to finalize (Data Entry\'s Send to Finalize) that day — each once, however many parts.',
         'No. items: the completed RFQs\' number of items. Line items added: what they entered when sending each part to finalize.',
         'Time spent: their working time on Data Entry that day, from Start to Send to Finalize, less any pause — only working hours count, their own extra hours included.',
-        'Each working day of each person is listed, and any other day they worked on Data Entry.',
+        'Each working day of each person is listed (not a full-day leave HR Executive approved), and any other day they worked on Data Entry.',
     ]])
 @endsection

@@ -115,26 +115,28 @@ class Attendance extends Model
     /**
      * Where $userId stands on $date in $book: present, absent, a half day
      * (MORNING_OFF, AFTERNOON_OFF, or a custom time — timeOffOf()), or
-     * unmarked —
-     * and present, no sheet needed, on a day before attendance started
-     * (Setting::attendanceSince()) or while it's off. Time nobody's been
-     * credited with yet ($userId null) is unmarked.
+     * unmarked. A mark on an approved sheet always counts — since 2026-12-23,
+     * at the user's request, even before attendance started
+     * (Setting::attendanceSince()) or while it's off, so a leave HR Executive
+     * approved is never counted as worked. Without one, a day before
+     * attendance started, or while it's off, is present, no sheet needed.
+     * Time nobody's been credited with yet ($userId null) is unmarked.
      *
      * @param  array<int, array<string, string>>  $book
      */
     public static function statusIn(array $book, ?int $userId, string $date): string
     {
+        if ($userId !== null && isset($book[$userId][$date])) {
+            return $book[$userId][$date];
+        }
+
         $since = Setting::attendanceSince();
 
         if ($since === null || $date < $since) {
             return self::PRESENT;
         }
 
-        if ($userId === null) {
-            return self::UNMARKED;
-        }
-
-        return $book[$userId][$date] ?? self::UNMARKED;
+        return self::UNMARKED;
     }
 
     /**
