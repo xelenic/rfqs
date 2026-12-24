@@ -70,6 +70,14 @@ class PerformanceReports
     public const IDLE_GROUPINGS = ['day' => 'Day', 'week' => 'Week', 'month' => 'Month'];
 
     /**
+     * Each person's approved attendance (Attendance::book()), loaded once a
+     * person, by user id — what isOnLeave() reads.
+     *
+     * @var array<int, array<int, array<string, string>>>
+     */
+    private array $attendanceBooks = [];
+
+    /**
      * Everyone who holds $role — deactivated accounts too, for the work they
      * did — by name.
      *
@@ -712,8 +720,8 @@ class PerformanceReports
      *
      * - days (Col A): their working days in the month — days of their own
      *   working week (Setting::weekOn()) that aren't company holidays
-     *   (Setting::holidays()), from the day they joined (users.joined_on),
-     *   up to today in the month we're in, and before they were deactivated;
+     *   (Setting::holidays()) or a leave HR Executive approved
+     *   (isOnLeave()), from the day they joined (users.joined_on), up to today in the month we're in, and before they were deactivated;
      * - expected (B): the RFQs expected of them over those days, day by day
      *   by how many working days they'd been with the company on each
      *   (Setting::kpiDailyRfqs()) — at the full rate when their join date
@@ -854,12 +862,8 @@ class PerformanceReports
      */
     private function kpiDays(User $person, string $monthStart, string $lastDay, array $holidays): array
     {
-        $isWorkingDay = function (CarbonImmutable $day) use ($person, $holidays): bool {
-            $date = $day->toDateString();
-
-            return ! array_key_exists($date, $holidays)
-                && (bool) (Setting::weekOn($date, $person->id)[strtolower($day->format('l'))]['working'] ?? false);
-        };
+        $isWorkingDay = fn (CarbonImmutable $day): bool => ! array_key_exists($day->toDateString(), $holidays)
+            && $this->isWorkingDay($day->toDateString(), $person);
 
         $joined = $person->joined_on?->toDateString();
         $from = max($monthStart, $joined ?? $monthStart);
@@ -1766,10 +1770,25 @@ class PerformanceReports
     }
 
     /**
-     * Whether $day is one of $person's working days (Setting::weekOn()).
+     * Whether $day is one of $person's working days (Setting::weekOn()) that
+     * they weren't on leave (isOnLeave()).
      */
     private function isWorkingDay(string $day, User $person): bool
     {
-        return (bool) (Setting::weekOn($day, $person->id)[strtolower(CarbonImmutable::parse($day)->format('l'))]['working'] ?? false);
+        return (bool) (Setting::weekOn($day, $person->id)[strtolower(CarbonImmutable::parse($day)->format('l'))]['working'] ?? false)
+            && ! $this->isOnLeave($day, $person);
+    }
+
+    /**
+     * Whether $person was on a full-day leave on $day ("Y-m-d"), as HR
+     * Executive approved it (Attendance::book()/statusIn()). A day on leave
+     * isn't one of their working days. A half day still is; a sheet awaiting
+     * approval, or returned, doesn't count yet.
+     */
+    private function isOnLeave(string $day, User $person): bool
+    {
+        $this->attendanceBooks[$person->id] ??= Attendance::book([$person->id]);
+
+        return Attendance::statusIn($this->attendanceBooks[$person->id], $person->id, $day) === Attendance::ABSENT;
     }
 }

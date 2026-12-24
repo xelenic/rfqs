@@ -1,10 +1,14 @@
 <?php
 
+use App\Models\Attendance;
+use App\Models\AttendanceSheet;
+use App\PerformanceReports;
 use App\Models\Rfq;
 use App\Models\RfqComment;
 use App\Models\RfqReturn;
 use App\Models\Setting;
 use App\Models\SourcingDayFigure;
+use App\Models\SourcingExpectedRfq;
 use App\Models\User;
 use App\Spreadsheet;
 use Carbon\CarbonImmutable;
@@ -165,6 +169,28 @@ it('counts the month we\'re in up to today', function () {
     // November 2026 to the 28th: 20 weekdays.
     expect(kpiReport('2026-11')['rows']['Riley Chen']['days'])->toBe(20)
         ->and(test()->actingAs(userWithRole('Admin'))->get(route('admin.reports.sourcing-kpi'))->assertOk()->viewData('month'))->toBe('2026-11');
+});
+
+it('leaves out a day HR Executive approved as a full-day leave, but not a half day or a sheet still awaiting approval', function () {
+    kpiClock('2026-11-28 12:00');
+    Setting::put('attendance_since', '2026-11-01');
+    $riley = kpiMember('Riley Chen', '2026-01-05');
+    $mark = fn (string $date, bool $approved, array $attributes) => Attendance::factory()
+        ->for(AttendanceSheet::factory()->state(['date' => $date, 'approved_at' => $approved ? now() : null]), 'sheet')
+        ->create(['user_id' => $riley->id] + $attributes);
+
+    $mark('2026-11-10', true, ['status' => Attendance::ABSENT, 'reason' => 'Sick leave']);
+    $mark('2026-11-11', true, ['status' => Attendance::HALF_DAY, 'half_off' => 'morning']);
+    $mark('2026-11-12', false, ['status' => Attendance::ABSENT, 'reason' => 'Sick leave']);
+
+    // 20 weekdays to the 28th, less the approved leave on the 10th.
+    $row = kpiReport('2026-11')['rows']['Riley Chen'];
+    expect([$row['days'], $row['expected']])->toBe([19, 57]);
+
+    // Nor is anything expected of them that day.
+    SourcingExpectedRfq::setFor($riley->id, 2, null);
+    $expected = (new PerformanceReports)->expectedRfqs(collect([$riley]), ['2026-11-10', '2026-11-11', '2026-11-12'])[$riley->id];
+    expect($expected)->toBe(['2026-11-10' => null, '2026-11-11' => 2, '2026-11-12' => 2]);
 });
 
 // ---- The rest of the columns ------------------------------------------------------

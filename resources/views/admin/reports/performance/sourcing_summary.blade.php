@@ -179,6 +179,6 @@
         'Finalized: the RFQs the person finalized (Sourcing\'s Finalize) in these dates.',
         'Pending: at the end of the last day, the RFQs they\'d been given and not yet finalized — those waiting for the customer\'s clarification are left out and counted on their own, and cancelled ones aren\'t counted.',
         'Received: the RFQs Senior Operations received from them — the ones they finalized, so it\'s the same as RFQ Finalized Successfully.',
-        'Yellow figures are typed in, not worked out: each Sourcing member enters their supplier calls on their dashboard. Expected RFQs are each person\'s expected RFQ count, assigned by an Admin on their user page, on each of their working days; for someone without one, it\'s typed in here for the day. A dash means nothing has been entered.',
+        'Yellow figures are typed in, not worked out: each Sourcing member enters their supplier calls on their dashboard. Expected RFQs are each person\'s expected RFQ count, assigned by an Admin on their user page, on each of their working days (not a day HR Executive approved as a full-day leave); for someone without one, it\'s typed in here for the day. A dash means nothing has been entered.',
     ]])
 @endsection

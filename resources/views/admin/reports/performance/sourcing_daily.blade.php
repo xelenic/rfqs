@@ -131,6 +131,6 @@
         'Finalized: the RFQs the person finalized (Sourcing\'s Finalize) that day.',
         'Pending: at the end of the day, the RFQs they\'d been given and not yet finalized — those waiting for the customer\'s clarification are left out and counted on their own, and cancelled ones aren\'t counted.',
         'Waiting for customer clarification: on hold with "Waiting for customer clarification" ticked when it was put on hold.',
-        'Each working day of each person is listed, and any other day they finalized something on.',
+        'Each working day of each person is listed (not a full-day leave HR Executive approved), and any other day they finalized something on.',
     ]])
 @endsection
