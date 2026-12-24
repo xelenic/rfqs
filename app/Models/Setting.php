@@ -188,6 +188,33 @@ class Setting extends Model
     public const DEFAULT_KPI_SETTLED_RATE = 3;
 
     /**
+     * The RFQs a day expected of someone once their probation is over — from
+     * the day they were made permanent (users.permanent_on) — until an Admin
+     * sets it (kpiPermanentRate()). The Procurement Evaluation's own table
+     * (2026-12-24); it takes KPI_SETTLED_RATE_RANGE too.
+     */
+    public const DEFAULT_KPI_PERMANENT_RATE = 2;
+
+    /**
+     * Who the Procurement Evaluation is signed by, until an Admin changes it
+     * (evaluationSignOff()) — as the business's form has them (2026-12-24).
+     *
+     * @var array{designation: string, signers: array<int, array{name: string, designation: string}>}
+     */
+    public const DEFAULT_EVALUATION_SIGN_OFF = [
+        'designation' => 'Junior Sourcing Assistant',
+        'signers' => [
+            ['name' => 'Janani Silva', 'designation' => 'Senior Operations Assistant'],
+            ['name' => 'Shashikala Edirisinghe', 'designation' => 'HR Executive'],
+        ],
+    ];
+
+    /**
+     * How long a name or designation on the evaluation's sign-off can be.
+     */
+    public const EVALUATION_SIGN_OFF_MAX = 80;
+
+    /**
      * @var array{0: int, 1: int}
      */
     public const KPI_SETTLED_RATE_RANGE = [0, 20];
@@ -1188,19 +1215,60 @@ class Setting extends Model
     }
 
     /**
-     * The RFQs expected of someone on a working day that's their
-     * $workingDay'th with the company (1 their first): KPI_DAILY_RFQS' tier,
-     * or kpiSettledRate() after them.
+     * The RFQs a day expected of a Sourcing member from the day they were
+     * made permanent (users.permanent_on), whatever their tier — on the
+     * Sourcing KPI report and the Procurement Evaluation. Settings → Monthly KPI.
      */
-    public static function kpiDailyRfqs(int $workingDay): int
+    public static function kpiPermanentRate(): int
     {
-        foreach (self::KPI_DAILY_RFQS as $upTo => $rfqs) {
-            if ($workingDay <= $upTo) {
-                return $rfqs;
-            }
+        $saved = static::get('kpi_permanent_rate');
+        [$fewest, $most] = self::KPI_SETTLED_RATE_RANGE;
+
+        return is_numeric($saved) ? max($fewest, min($most, (int) $saved)) : self::DEFAULT_KPI_PERMANENT_RATE;
+    }
+
+    /**
+     * Saves kpiPermanentRate().
+     */
+    public static function putKpiPermanentRate(int $rate): void
+    {
+        static::put('kpi_permanent_rate', (string) $rate);
+    }
+
+    /**
+     * Who signs the Procurement Evaluation, Settings → Monthly KPI: the
+     * evaluated member's designation (their name is their own), and the
+     * people who sign after them — DEFAULT_EVALUATION_SIGN_OFF until an
+     * Admin changes it.
+     *
+     * @return array{designation: string, signers: array<int, array{name: string, designation: string}>}
+     */
+    public static function evaluationSignOff(): array
+    {
+        $saved = json_decode((string) static::get('evaluation_sign_off'), true);
+
+        if (! is_array($saved) || ! is_string($saved['designation'] ?? null) || ! is_array($saved['signers'] ?? null)) {
+            return self::DEFAULT_EVALUATION_SIGN_OFF;
         }
 
-        return static::kpiSettledRate();
+        return [
+            'designation' => $saved['designation'],
+            'signers' => collect($saved['signers'])
+                ->filter(fn (mixed $signer) => is_array($signer) && is_string($signer['name'] ?? null) && is_string($signer['designation'] ?? null))
+                ->map(fn (array $signer) => ['name' => $signer['name'], 'designation' => $signer['designation']])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * Saves evaluationSignOff().
+     *
+     * @param  array{designation: string, signers: array<int, array{name: string, designation: string}>}  $signOff
+     */
+    public static function putEvaluationSignOff(array $signOff): void
+    {
+        static::put('evaluation_sign_off', json_encode($signOff));
     }
 
     /**

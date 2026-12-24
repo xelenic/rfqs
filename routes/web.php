@@ -65,6 +65,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::patch('settings/gm-assistant-per-item-people', [SettingsController::class, 'updateGmAssistantPerItemPeople'])->name('settings.gm-assistant-per-item-people');
     Route::patch('settings/rfq-numbers', [SettingsController::class, 'updateRfqNumbers'])->name('settings.rfq-numbers');
     Route::patch('settings/kpi', [SettingsController::class, 'updateKpi'])->name('settings.kpi');
+    Route::patch('settings/evaluation-sign-off', [SettingsController::class, 'updateEvaluationSignOff'])->name('settings.evaluation-sign-off');
     Route::post('settings/holidays', [SettingsController::class, 'storeHoliday'])->name('settings.holidays.store');
     Route::delete('settings/holidays/{day}', [SettingsController::class, 'destroyHoliday'])->where('day', '\d{4}-\d{2}-\d{2}')->name('settings.holidays.destroy');
     Route::delete('settings/rfq-data', [SettingsController::class, 'clearRfqData'])->middleware('throttle:5,1')->name('settings.rfq-data.clear');
@@ -95,6 +96,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::get('reports/sourcing-monthly', [PerformanceReportController::class, 'sourcingMonthly'])->name('reports.sourcing-monthly');
     Route::get('reports/sourcing-kpi', [PerformanceReportController::class, 'sourcingKpi'])->name('reports.sourcing-kpi');
     Route::get('reports/sourcing-kpi/export', [PerformanceReportController::class, 'sourcingKpiExport'])->name('reports.sourcing-kpi.export');
+    Route::get('reports/procurement-evaluation', [PerformanceReportController::class, 'procurementEvaluation'])->name('reports.procurement-evaluation');
+    Route::put('reports/procurement-evaluation', [PerformanceReportController::class, 'updateProcurementEvaluation'])->name('reports.procurement-evaluation.update');
     Route::get('reports/marketing', [PerformanceReportController::class, 'marketing'])->name('reports.marketing');
     Route::get('reports/gm-rejections', [PerformanceReportController::class, 'gmRejections'])->name('reports.gm-rejections');
     Route::get('reports/gm-operations-idle', [PerformanceReportController::class, 'gmOperationsIdle'])->name('reports.gm-operations-idle');

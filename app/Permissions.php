@@ -38,10 +38,11 @@ final class Permissions
         ],
         'Reports' => [
             'reports.time-spent' => ['label' => 'Time Spent report', 'hint' => 'How long each step took, and the deadlines exceeded.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],
-            'reports.performance' => ['label' => 'Performance reports', 'hint' => 'Sourcing Daily, Summary, Monthly and KPI, Marketing, Data Entry Daily and Rejections, and the RFQ Tracking Sheet.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],
+            'reports.performance' => ['label' => 'Performance reports', 'hint' => 'Sourcing Daily, Summary, Monthly, KPI and Evaluation, Marketing, Data Entry Daily and Rejections, and the RFQ Tracking Sheet.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],
             'reports.gm-rejections' => ['label' => 'GM Rejections report', 'hint' => 'The RFQs the General Manager rejected back to GMs Operations, with the reasons.', 'roles' => ['admin', 'general-manager', 'hr-executive']],
             'reports.gm-operations-idle' => ['label' => 'GMs Operations Idle Time report', 'hint' => 'How much of GMs Operations\' working time went without a part started, by day, week or month.', 'roles' => ['admin', 'general-manager', 'hr-executive']],
             'reports.sourcing-figures' => ['label' => 'Change Sourcing Summary figures', 'hint' => 'Set expected RFQs, and correct supplier calls, on the Sourcing Summary.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee']],
+            'reports.evaluation-figures' => ['label' => 'Enter Procurement Evaluation figures', 'hint' => 'Enter a Sourcing member\'s working days, successful calls, winning quotations, winning rate and unattended calls for a month, in place of the system\'s.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],
         ],
         'Attendance and hours' => [
             'attendance.keep' => ['label' => 'Keep the attendance sheet', 'hint' => 'Fill in and submit the daily attendance sheet.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee']],

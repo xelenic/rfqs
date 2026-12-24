@@ -8272,3 +8272,230 @@ tr.is-deactivated > td:not(:last-child) {
   background: color-mix(in srgb, var(--rfq-primary) 22%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--rfq-primary) 35%, transparent);
 }
+
+/* ---------- Procurement Evaluation (reports/procurement-evaluation) ---------- */
+/* The business's Procurement Evaluation Report, as its printed form: navy
+   headings and table heads, each item's value and rating on the right, the
+   band each rated item reached marked in the rating structure. */
+.evaluation-form {
+  --evaluation-navy: #102a43;
+  --evaluation-navy-text: #ffffff;
+}
+
+:root[data-theme="dark"] .evaluation-form {
+  --evaluation-navy: #24345a;
+  --evaluation-navy-text: #e4e7ef;
+}
+
+.evaluation-form > .card-body {
+  padding: 1.5rem;
+}
+
+.evaluation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.9rem;
+  margin-bottom: 1rem;
+  border-bottom: 3px solid var(--evaluation-navy);
+}
+
+.evaluation-title {
+  margin: 0 0 0.2rem;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+.evaluation-number {
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--rfq-border);
+  border-radius: 0.3rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.evaluation-number span {
+  margin-right: 0.35rem;
+  font-weight: 700;
+}
+
+.evaluation-section {
+  margin: 1.5rem 0 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--rfq-border);
+  font-size: 1.05rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.evaluation-form .table {
+  margin-bottom: 1rem;
+  vertical-align: middle;
+}
+
+.evaluation-form .table > thead th {
+  background: var(--evaluation-navy);
+  border-color: var(--evaluation-navy);
+  color: var(--evaluation-navy-text);
+  font-weight: 600;
+}
+
+.evaluation-details th {
+  width: 18%;
+  background: var(--rfq-bg);
+  font-weight: 600;
+}
+
+.evaluation-letter-col {
+  width: 3rem;
+  text-align: center;
+}
+
+.evaluation-value-col {
+  width: 15rem;
+  text-align: center;
+}
+
+.evaluation-how {
+  margin-top: 0.15rem;
+  color: var(--rfq-text-muted);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.evaluation-value {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.evaluation-entered {
+  margin-left: 0.25rem;
+  font-size: 0.68rem;
+  vertical-align: middle;
+}
+
+.evaluation-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.evaluation-rating-stars {
+  color: #f5b301;
+  letter-spacing: 1px;
+}
+
+.evaluation-rating-dot {
+  color: var(--rfq-danger);
+}
+
+.evaluation-rating-none {
+  color: var(--rfq-text-muted);
+  font-weight: 400;
+}
+
+.evaluation-structure-items {
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.evaluation-form .table .evaluation-reached {
+  --bs-table-bg-state: var(--rfq-primary-soft);
+  background-color: var(--rfq-primary-soft);
+  font-weight: 600;
+}
+
+.evaluation-reached-item {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--rfq-primary);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.evaluation-sign-off tbody td {
+  height: 3rem;
+}
+
+.evaluation-sign-col {
+  width: 25%;
+}
+
+.evaluation-date-col {
+  width: 15%;
+}
+
+.evaluation-reference {
+  max-width: 640px;
+}
+
+/* The figures entered by hand, a box each in a row. */
+.evaluation-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+}
+
+.evaluation-figure {
+  width: 11rem;
+}
+
+.evaluation-figure-save {
+  width: auto;
+  padding-top: 1.55rem;
+}
+
+.evaluation-letter {
+  display: inline-block;
+  min-width: 1rem;
+  color: var(--rfq-primary);
+  font-weight: 700;
+}
+
+@media print {
+  .evaluation-form {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .evaluation-form > .card-body {
+    padding: 0;
+  }
+
+  .evaluation-form .table > thead th {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .evaluation-form .table tr,
+  .evaluation-sign-off {
+    break-inside: avoid;
+  }
+}
+
+/* A Sourcing KPI figure entered by hand on the Procurement Evaluation. */
+.kpi-entered {
+  color: var(--rfq-primary);
+  font-size: 0.8em;
+}
+
+.report-person-link {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dashed currentColor;
+}
+
+.report-person-link:hover {
+  color: var(--rfq-primary);
+}

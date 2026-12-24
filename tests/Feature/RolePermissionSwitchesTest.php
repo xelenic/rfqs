@@ -158,7 +158,7 @@ it('gives the roles there already what they could do by their names, and nothing
     $migration->up();
 
     expect(permissionsOf('Sourcing'))->toBe([])
-        ->and(permissionsOf('HR Executive'))->toBe(['attendance.approve', 'reports.gm-operations-idle', 'reports.gm-rejections', 'reports.performance', 'reports.time-spent', 'users.change-details', 'working-hours.manage'])
+        ->and(permissionsOf('HR Executive'))->toBe(['attendance.approve', 'reports.evaluation-figures', 'reports.gm-operations-idle', 'reports.gm-rejections', 'reports.performance', 'reports.time-spent', 'users.change-details', 'working-hours.manage'])
         ->and(permissionsOf('HBDs Operations'))->toEqualCanonicalizing(Permissions::defaultsFor('hbds-operations'))
         ->and(permissionsOf('Operation Assistant Trainee'))->toEqualCanonicalizing(Permissions::defaultsFor('operation-assistant-trainee'))
         ->and(permissionsOf('Operation Assistant Trainee'))->not->toContain('rfqs.change-priority')
@@ -170,7 +170,7 @@ it('lists each feature the migrations make, with the same roles, in App\Permissi
     // A later one can give a feature to more roles.
     $features = array_merge_recursive(...array_map(
         fn (string $migration) => (new ReflectionClassConstant(require database_path("migrations/{$migration}.php"), 'FEATURES'))->getValue(),
-        ['2026_11_23_213920_add_feature_permissions', '2026_12_08_025943_add_gm_rejections_report_permission', '2026_12_08_033051_give_hr_executive_gm_rejections_report', '2026_12_16_234028_add_gm_operations_idle_report_permission', '2026_12_21_144800_add_documents_permission'],
+        ['2026_11_23_213920_add_feature_permissions', '2026_12_08_025943_add_gm_rejections_report_permission', '2026_12_08_033051_give_hr_executive_gm_rejections_report', '2026_12_16_234028_add_gm_operations_idle_report_permission', '2026_12_21_144800_add_documents_permission', '2026_12_24_063936_add_evaluation_figures_permission'],
     ));
     // 2026_12_01_080742_give_gms_operations_all_rfqs_list, which has no list of its own.
     $features['rfqs.list-all'][] = 'gms-operations';

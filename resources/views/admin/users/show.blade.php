@@ -167,6 +167,7 @@
                             data-email="{{ $user->email }}"
                             data-employee-number="{{ $user->employee_number }}"
                             data-joined-on="{{ $user->joined_on?->toDateString() }}"
+                            data-permanent-on="{{ $user->permanent_on?->toDateString() }}"
                             data-roles="{{ $user->roles->pluck('name')->join(',') }}"
                             data-categories="{{ $user->jobCategories->pluck('id')->join(',') }}">
                         <i class="bi bi-pencil"></i> Edit
@@ -271,6 +272,14 @@
                             @else
                                 <span class="text-muted-soft">Not given</span>
                                 <div class="small text-muted-soft">Account made {{ $user->created_at->copy()->setTimezone($timezone)->format('M d, Y') }}</div>
+                            @endif
+                        </dd>
+                        <dt>Permanent from</dt>
+                        <dd>
+                            @if ($user->permanent_on)
+                                {{ $user->permanent_on->format('M d, Y') }}
+                            @else
+                                <span class="text-muted-soft">Not given — on probation</span>
                             @endif
                         </dd>
                         <dt>Last step taken</dt>

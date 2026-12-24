@@ -3,6 +3,7 @@
 namespace App;
 
 use App\Models\Attendance;
+use App\Models\ProcurementEvaluation;
 use App\Models\Rfq;
 use App\Models\RfqComment;
 use App\Models\RfqReturn;
@@ -724,7 +725,8 @@ class PerformanceReports
      *   (isOnLeave()), from the day they joined (users.joined_on), up to today in the month we're in, and before they were deactivated;
      * - expected (B): the RFQs expected of them over those days, day by day
      *   by how many working days they'd been with the company on each
-     *   (Setting::kpiDailyRfqs()) — at the full rate when their join date
+     *   (kpiDays(): Setting::KPI_DAILY_RFQS' tiers, then kpiSettledRate(),
+     *   and kpiPermanentRate() once they're permanent) — at the full rate when their join date
      *   isn't given (joinedOn null);
      * - received, completed, average and items (C, D, G, H): as
      *   sourcingMonthly() has them;
@@ -739,7 +741,16 @@ class PerformanceReports
      * - won and winRate (L, M): the RFQs they finalized that the General
      *   Manager approved in the month — what counts as won, as the business
      *   chose on 2026-11-28 — and as a percentage of completed;
-     * - unattendedCalls (N): the unattended calls from suppliers they logged.
+     * - unattendedCalls (N): the unattended calls from suppliers they logged;
+     * - targetExceeded (the evaluation's o): (completed − overdue) − expected,
+     *   less than 0 when they fell short.
+     *
+     * Since 2026-12-24 the figures entered on someone's Procurement
+     * Evaluation (ProcurementEvaluation: days, callsPerDay, won, winRate and
+     * unattendedCalls) take the place of the counted ones — entered lists
+     * which, and system has what was counted (callsPerDay and winRate worked
+     * out from the figures used). permanentOn and segments (how expected
+     * adds up, kpiDays()) are for the evaluation.
      *
      * Someone deactivated, or not with the company yet, with nothing in the
      * month is left out, unless $keepDeactivated. The total adds up the rows,
@@ -788,18 +799,35 @@ class PerformanceReports
         $overdue = $this->overdueRfqs($ids, $start, $end);
         $percent = fn (int $part, int $whole) => $whole === 0 ? 0.0 : round($part / $whole * 100, 2);
 
-        $rows = $people->map(function (User $person) use ($monthly, $holidays, $start, $lastDay, $calls, $rejected, $won, $overdue, $percent): array {
-            ['days' => $days, 'expected' => $expected] = $this->kpiDays($person, $start->toDateString(), $lastDay, $holidays);
+        $evaluations = ProcurementEvaluation::query()
+            ->whereIn('user_id', $ids)
+            ->where('month', $month)
+            ->get()
+            ->keyBy('user_id');
+
+        $rows = $people->map(function (User $person) use ($monthly, $holidays, $start, $lastDay, $calls, $rejected, $won, $overdue, $percent, $evaluations): array {
+            ['days' => $countedDays, 'expected' => $expected, 'segments' => $segments] = $this->kpiDays($person, $start->toDateString(), $lastDay, $holidays);
             $figures = $monthly->get($person->id);
+            $entered = $evaluations->get($person->id)?->entered() ?? [];
             $successful = (int) ($calls->get($person->id)?->successful_calls ?? 0);
             $completed = (int) $figures['completed'];
-            $wins = (int) ($won[$person->id] ?? 0);
+            $overdueRfqs = (int) ($overdue[$person->id] ?? 0);
+            $countedWins = (int) ($won[$person->id] ?? 0);
+            $countedUnattended = (int) ($calls->get($person->id)?->unattended_calls ?? 0);
+
+            // What the business entered on the evaluation takes the place of what's counted.
+            $days = $entered['days'] ?? $countedDays;
+            $wins = $entered['won'] ?? $countedWins;
+            $workedOutCallsPerDay = $days === 0 ? 0.0 : round($successful / $days, 2);
+            $workedOutWinRate = $percent($wins, $completed);
 
             return [
                 'user' => $person,
                 'joinedOn' => $person->joined_on?->toDateString(),
+                'permanentOn' => $person->permanent_on?->toDateString(),
                 'days' => $days,
                 'expected' => $expected,
+                'segments' => $segments,
                 'received' => (int) $figures['received'],
                 'completed' => $completed,
                 'rateOfExpected' => $percent($completed, $expected),
@@ -808,12 +836,21 @@ class PerformanceReports
                 'durations' => $figures['durations'],
                 'items' => (int) $figures['items'],
                 'rejected' => (int) ($rejected[$person->id] ?? 0),
-                'overdue' => (int) ($overdue[$person->id] ?? 0),
+                'overdue' => $overdueRfqs,
                 'successfulCalls' => $successful,
-                'callsPerDay' => $days === 0 ? 0.0 : round($successful / $days, 2),
+                'callsPerDay' => $entered['callsPerDay'] ?? $workedOutCallsPerDay,
                 'won' => $wins,
-                'winRate' => $percent($wins, $completed),
-                'unattendedCalls' => (int) ($calls->get($person->id)?->unattended_calls ?? 0),
+                'winRate' => $entered['winRate'] ?? $workedOutWinRate,
+                'unattendedCalls' => $entered['unattendedCalls'] ?? $countedUnattended,
+                'targetExceeded' => $completed - $overdueRfqs - $expected,
+                'entered' => array_keys($entered),
+                'system' => [
+                    'days' => $countedDays,
+                    'callsPerDay' => $workedOutCallsPerDay,
+                    'won' => $countedWins,
+                    'winRate' => $workedOutWinRate,
+                    'unattendedCalls' => $countedUnattended,
+                ],
             ];
         })
             // Deactivated, or not joined yet, with nothing in the month: left out.
@@ -825,6 +862,9 @@ class PerformanceReports
 
         $sum = fn (string $key) => (int) $rows->sum($key);
         $durations = $rows->flatMap(fn (array $row) => $row['durations']);
+
+        // The calls behind each row's average: an entered average stands for that many calls a working day.
+        $callsMade = $rows->sum(fn (array $row) => in_array('callsPerDay', $row['entered'], true) ? $row['callsPerDay'] * $row['days'] : $row['successfulCalls']);
 
         return [
             'rows' => $rows,
@@ -840,12 +880,46 @@ class PerformanceReports
                 'rejected' => $sum('rejected'),
                 'overdue' => $sum('overdue'),
                 'successfulCalls' => $sum('successfulCalls'),
-                'callsPerDay' => $sum('days') === 0 ? 0.0 : round($sum('successfulCalls') / $sum('days'), 2),
+                'callsPerDay' => $sum('days') === 0 ? 0.0 : round($callsMade / $sum('days'), 2),
                 'won' => $sum('won'),
                 'winRate' => $percent($sum('won'), $sum('completed')),
                 'unattendedCalls' => $sum('unattendedCalls'),
+                'targetExceeded' => $sum('targetExceeded'),
             ],
             'lastDay' => $lastDay,
+        ];
+    }
+
+    /**
+     * $person's Procurement Evaluation for $month ("Y-m") — the business's
+     * Procurement Evaluation Report (2026-12-24): their Sourcing KPI row
+     * (sourcingKpi(), with what was entered by hand in place of what was
+     * counted), the average completion time in hours (item j), the form's
+     * number, and the ratings of items e, f, g, i and j (EvaluationRatings) —
+     * null where there's nothing to rate: no RFQs expected, received or
+     * completed, no working days, or no part finalized.
+     *
+     * @return array{row: array<string, mixed>, lastDay: string, averageHours: float|null, number: string, ratings: array<string, int|null>}
+     */
+    public function procurementEvaluation(User $person, string $month): array
+    {
+        $report = $this->sourcingKpi(collect([$person]), $month, keepDeactivated: true);
+        $row = $report['rows']->first();
+        $hours = $row['average'] === null ? null : $row['average'] / 3600;
+        $isEntered = fn (string $key) => in_array($key, $row['entered'], true);
+
+        return [
+            'row' => $row,
+            'lastDay' => $report['lastDay'],
+            'averageHours' => $hours === null ? null : round($hours, 2),
+            'number' => 'PE-'.str_replace('-', '', $month).'-'.str_pad((string) $person->id, 4, '0', STR_PAD_LEFT),
+            'ratings' => [
+                'rateOfExpected' => $row['expected'] === 0 ? null : EvaluationRatings::completedRate($row['rateOfExpected']),
+                'rateOfReceived' => $row['received'] === 0 ? null : EvaluationRatings::completedRate($row['rateOfReceived']),
+                'callsPerDay' => $row['days'] === 0 && ! $isEntered('callsPerDay') ? null : EvaluationRatings::callsPerDay($row['callsPerDay']),
+                'winRate' => $row['completed'] === 0 && ! $isEntered('winRate') ? null : EvaluationRatings::winRate($row['winRate']),
+                'average' => $hours === null ? null : EvaluationRatings::completionHours($hours),
+            ],
         ];
     }
 
@@ -855,10 +929,15 @@ class PerformanceReports
      * expected of them over those days (sourcingKpi(), Cols A and B). Each
      * day's target goes by how many working days they'd been with the company
      * by then, counted from the day they joined (so a tier can change in the
-     * month); with no join date, every day's is the full rate.
+     * month); with no join date, every day's is the full rate. From the day
+     * they were made permanent (users.permanent_on), every day's is
+     * Setting::kpiPermanentRate() instead, whatever their tier.
+     *
+     * segments: how expected adds up — the days at each rate, in the order
+     * they came (the Procurement Evaluation's item b).
      *
      * @param  array<string, string>  $holidays  Setting::holidays()
-     * @return array{days: int, expected: int}
+     * @return array{days: int, expected: int, segments: array<int, array{label: string, rate: int, days: int}>}
      */
     private function kpiDays(User $person, string $monthStart, string $lastDay, array $holidays): array
     {
@@ -882,8 +961,10 @@ class PerformanceReports
             }
         }
 
+        $permanent = $person->permanent_on?->toDateString();
         $days = 0;
         $expected = 0;
+        $segments = [];
 
         for ($day = CarbonImmutable::parse($from); $day->toDateString() <= $until; $day = $day->addDay()) {
             if (! $isWorkingDay($day)) {
@@ -891,10 +972,44 @@ class PerformanceReports
             }
 
             $days++;
-            $expected += $joined === null ? Setting::kpiSettledRate() : Setting::kpiDailyRfqs(++$tenure);
+            $tenure += $joined === null ? 0 : 1;
+            [$label, $rate] = $this->kpiTier($joined === null ? null : $tenure, $permanent !== null && $day->toDateString() >= $permanent);
+            $expected += $rate;
+            $segments[$label] ??= ['label' => $label, 'rate' => $rate, 'days' => 0];
+            $segments[$label]['days']++;
         }
 
-        return ['days' => $days, 'expected' => $expected];
+        return ['days' => $days, 'expected' => $expected, 'segments' => array_values($segments)];
+    }
+
+    /**
+     * What a working day expects (kpiDays()), and what it's called: their
+     * $tenure'th working day with the company (null when their join date
+     * isn't given), and whether they'd been made permanent by then.
+     *
+     * @return array{0: string, 1: int}
+     */
+    private function kpiTier(?int $tenure, bool $isPermanent): array
+    {
+        if ($isPermanent) {
+            return ['Permanent — probation over', Setting::kpiPermanentRate()];
+        }
+
+        if ($tenure === null) {
+            return ['Join date not set', Setting::kpiSettledRate()];
+        }
+
+        $tierFrom = 1;
+
+        foreach (Setting::KPI_DAILY_RFQS as $upTo => $rfqs) {
+            if ($tenure <= $upTo) {
+                return ["Working days {$tierFrom}–{$upTo}", $rfqs];
+            }
+
+            $tierFrom = $upTo + 1;
+        }
+
+        return ['After '.array_key_last(Setting::KPI_DAILY_RFQS).' working days', Setting::kpiSettledRate()];
     }
 
     /**

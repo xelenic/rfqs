@@ -28,7 +28,8 @@
     (Setting::halfDayOff()), $roleHours (each role with its current
     WorkingSchedule, or null), $peopleHours (each person with their own),
     $messageRules (Setting::messageRoles()), $alertRoles (Setting::alertRoles()), $roleAlerts (Setting::ROLE_ALERTS), $kpiSettledRate
-    (Setting::kpiSettledRate()), $holidays (Setting::holidays()) and $allRoles (every role, with
+    (Setting::kpiSettledRate()), $kpiPermanentRate (Setting::kpiPermanentRate()), $evaluationSignOff
+    (Setting::evaluationSignOff()), $holidays (Setting::holidays()) and $allRoles (every role, with
     settings.manage).
 --}}
 @extends('layouts.app')
@@ -62,7 +63,7 @@
             'notifications' => ['label' => 'Notifications', 'icon' => 'bi-toggles', 'bag' => 'alert_roles'],
             'extra-hours' => ['label' => 'Extra Hours', 'icon' => 'bi-moon-stars', 'bag' => 'extra_hours'],
             'messaging' => ['label' => 'Messaging', 'icon' => 'bi-chat-dots', 'bag' => 'message_roles'],
-            'kpi' => ['label' => 'Monthly KPI', 'icon' => 'bi-speedometer2', 'bag' => ['kpi', 'holidays']],
+            'kpi' => ['label' => 'Monthly KPI', 'icon' => 'bi-speedometer2', 'bag' => ['kpi', 'holidays', 'signOff']],
         ] : [];
         $managedTabs = $settingsTabs
             + ($managesWorkingHours ? ['role-hours' => $roleHoursTab] : [])
@@ -1144,12 +1145,15 @@
 
             <div class="tab-pane fade {{ $activeTab === 'kpi' ? 'show active' : '' }}" id="settings-pane-kpi" role="tabpanel" aria-labelledby="settings-tab-kpi" tabindex="0">
                 {{-- The Sourcing KPI report's daily RFQ target past the first
-                     tiers (Setting::kpiSettledRate()), and the company's
+                     tiers (Setting::kpiSettledRate()) and once someone's
+                     permanent (Setting::kpiPermanentRate()), the company's
                      holidays (Setting::holidays()), which it doesn't count as
-                     working days. --}}
+                     working days, and who signs the Procurement Evaluation
+                     (Setting::evaluationSignOff()). --}}
                 @php
                     $kpiFailed = $errors->getBag('kpi')->any();
                     $holidaysFailed = $errors->getBag('holidays')->any();
+                    $signOffFailed = $errors->getBag('signOff')->any();
                     $tierFrom = 1;
                 @endphp
                 <div class="card mb-4">
@@ -1162,7 +1166,7 @@
                             @csrf
                             @method('PATCH')
 
-                            <p class="text-muted-soft small">How many RFQs a Sourcing member is expected to complete each working day on the Sourcing KPI report (its Expected RFQ to be completed), by how many working days they've been with the company that day — from the day they joined, as given on their user page. Someone whose join date isn't given is expected the most.</p>
+                            <p class="text-muted-soft small">How many RFQs a Sourcing member is expected to complete each working day on the Sourcing KPI report and the Procurement Evaluation (their Expected RFQ to be completed), by how many working days they've been with the company that day — from the day they joined, as given on their user page. Someone whose join date isn't given is expected the "on" figure. From the day they're made permanent (also on their user page), they're expected the "once permanent" figure instead.</p>
 
                             <table class="table table-sm mb-3" style="max-width: 420px;">
                                 <thead>
@@ -1184,10 +1188,82 @@
                                             @enderror
                                         </td>
                                     </tr>
+                                    <tr>
+                                        <td class="align-middle"><label for="kpi-permanent-rate" class="mb-0">Once permanent <span class="text-muted-soft">(probation over)</span></label></td>
+                                        <td class="text-end">
+                                            <input type="number" name="permanent_rate" id="kpi-permanent-rate" min="{{ \App\Models\Setting::KPI_SETTLED_RATE_RANGE[0] }}" max="{{ \App\Models\Setting::KPI_SETTLED_RATE_RANGE[1] }}" step="1"
+                                                   class="form-control form-control-sm text-end @error('permanent_rate', 'kpi') is-invalid @enderror"
+                                                   value="{{ $kpiFailed ? old('permanent_rate') : $kpiPermanentRate }}" required>
+                                            @error('permanent_rate', 'kpi')
+                                                <div class="invalid-feedback text-start">{{ $message }}</div>
+                                            @enderror
+                                        </td>
+                                    </tr>
                                 </tbody>
                             </table>
 
                             <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Save target</button>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="card mb-4">
+                    <div class="card-header d-flex align-items-center gap-2">
+                        Evaluation sign-off
+                        <span class="badge badge-soft-primary">Admin</span>
+                    </div>
+                    <div class="card-body">
+                        <form method="POST" action="{{ route('admin.settings.evaluation-sign-off') }}" novalidate>
+                            @csrf
+                            @method('PATCH')
+
+                            <p class="text-muted-soft small">Who signs a Sourcing member's Procurement Evaluation (Reports → Sourcing · Evaluation), as its Approvals &amp; Sign-off prints them. The member signs first, under their own name.</p>
+
+                            @php
+                                $signers = $signOffFailed ? array_values((array) old('signers', [])) : $evaluationSignOff['signers'];
+                                $signers = array_pad($signers, 3, ['name' => '', 'designation' => '']);
+                            @endphp
+                            <table class="table table-sm mb-3" style="max-width: 640px;">
+                                <thead>
+                                    <tr><th>Name</th><th>Designation</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="align-middle text-muted-soft">The member evaluated</td>
+                                        <td>
+                                            <input type="text" name="designation" maxlength="{{ \App\Models\Setting::EVALUATION_SIGN_OFF_MAX }}" aria-label="The member's designation"
+                                                   class="form-control form-control-sm @error('designation', 'signOff') is-invalid @enderror"
+                                                   value="{{ $signOffFailed ? old('designation') : $evaluationSignOff['designation'] }}" required>
+                                            @error('designation', 'signOff')
+                                                <div class="invalid-feedback">{{ $message }}</div>
+                                            @enderror
+                                        </td>
+                                    </tr>
+                                    @foreach ($signers as $index => $signer)
+                                        <tr>
+                                            <td>
+                                                <input type="text" name="signers[{{ $index }}][name]" maxlength="{{ \App\Models\Setting::EVALUATION_SIGN_OFF_MAX }}" aria-label="Who signs, {{ $index + 1 }}"
+                                                       class="form-control form-control-sm @error('signers.'.$index.'.name', 'signOff') is-invalid @enderror"
+                                                       value="{{ $signer['name'] ?? '' }}">
+                                                @error('signers.'.$index.'.name', 'signOff')
+                                                    <div class="invalid-feedback">{{ $message }}</div>
+                                                @enderror
+                                            </td>
+                                            <td>
+                                                <input type="text" name="signers[{{ $index }}][designation]" maxlength="{{ \App\Models\Setting::EVALUATION_SIGN_OFF_MAX }}" aria-label="Their designation, {{ $index + 1 }}"
+                                                       class="form-control form-control-sm @error('signers.'.$index.'.designation', 'signOff') is-invalid @enderror"
+                                                       value="{{ $signer['designation'] ?? '' }}">
+                                                @error('signers.'.$index.'.designation', 'signOff')
+                                                    <div class="invalid-feedback">{{ $message }}</div>
+                                                @enderror
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                            <div class="form-text mb-3">Leave a row blank to take it off the form.</div>
+
+                            <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Save sign-off</button>
                         </form>
                     </div>
                 </div>

@@ -77,6 +77,8 @@ class SettingsController extends Controller
             'wcFormatRequired' => Setting::wcFormatRequired(),
             'rfqNumberStart' => Setting::rfqNumberStart(),
             'kpiSettledRate' => Setting::kpiSettledRate(),
+            'kpiPermanentRate' => Setting::kpiPermanentRate(),
+            'evaluationSignOff' => Setting::evaluationSignOff(),
             'holidays' => Setting::holidays(),
             'nextRfqNumber' => Rfq::nextRfqNumber(),
             'lastRfqSequence' => Rfq::lastRfqSequence(),
@@ -688,7 +690,9 @@ class SettingsController extends Controller
     /**
      * Settings → Monthly KPI: the RFQs a day expected of a Sourcing member
      * past their first 60 working days (Setting::kpiSettledRate()) — and of
-     * anyone whose join date isn't given — on the Sourcing KPI report.
+     * anyone whose join date isn't given — and, since 2026-12-24, from the
+     * day they're made permanent (Setting::kpiPermanentRate()), on the
+     * Sourcing KPI report and the Procurement Evaluation.
      */
     public function updateKpi(Request $request): RedirectResponse
     {
@@ -698,15 +702,60 @@ class SettingsController extends Controller
 
         $validated = $request->validateWithBag('kpi', [
             'settled_rate' => ['required', 'integer', "between:{$fewest},{$most}"],
+            // A page opened before it was on the form doesn't send it: that keeps what's set.
+            'permanent_rate' => ['sometimes', 'required', 'integer', "between:{$fewest},{$most}"],
         ], [
-            'settled_rate.required' => 'Give how many RFQs a day.',
-            'settled_rate.integer' => 'Give a whole number of RFQs.',
-            'settled_rate.between' => "Give a number from {$fewest} to {$most}.",
+            '*.required' => 'Give how many RFQs a day.',
+            '*.integer' => 'Give a whole number of RFQs.',
+            '*.between' => "Give a number from {$fewest} to {$most}.",
         ]);
 
         Setting::putKpiSettledRate((int) $validated['settled_rate']);
 
-        return $this->backToTab('kpi', 'Saved — from their 61st working day, '.trans_choice('1 RFQ a day is|:count RFQs a day are', (int) $validated['settled_rate'], ['count' => $validated['settled_rate']]).' expected.');
+        if (array_key_exists('permanent_rate', $validated)) {
+            Setting::putKpiPermanentRate((int) $validated['permanent_rate']);
+        }
+
+        $aDay = fn (int $rfqs) => trans_choice('1 RFQ a day is|:count RFQs a day are', $rfqs, ['count' => $rfqs]);
+
+        return $this->backToTab('kpi', 'Saved — from their 61st working day, '.$aDay((int) $validated['settled_rate']).' expected, and once they\'re permanent, '.$aDay(Setting::kpiPermanentRate()).'.');
+    }
+
+    /**
+     * Settings → Monthly KPI: who signs the Procurement Evaluation
+     * (Setting::evaluationSignOff()) — the evaluated member's designation,
+     * and the name and designation of each person who signs after them.
+     * A signer's row left blank is dropped.
+     */
+    public function updateEvaluationSignOff(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->can('settings.manage'), 403, 'Your role can\'t change who signs the evaluation.');
+
+        $max = Setting::EVALUATION_SIGN_OFF_MAX;
+
+        $validated = $request->validateWithBag('signOff', [
+            'designation' => ['required', 'string', "max:{$max}"],
+            'signers' => ['array', 'max:4'],
+            'signers.*.name' => ['nullable', 'required_with:signers.*.designation', 'string', "max:{$max}"],
+            'signers.*.designation' => ['nullable', 'required_with:signers.*.name', 'string', "max:{$max}"],
+        ], [
+            'designation.required' => 'Give the employee\'s designation.',
+            'signers.*.name.required_with' => 'Give the name of who signs as this.',
+            'signers.*.designation.required_with' => 'Give their designation.',
+            'max' => "Keep it to {$max} characters.",
+            'signers.max' => 'Give no more than 4 people.',
+        ]);
+
+        Setting::putEvaluationSignOff([
+            'designation' => trim($validated['designation']),
+            'signers' => collect($validated['signers'] ?? [])
+                ->filter(fn (array $signer) => filled($signer['name'] ?? null))
+                ->map(fn (array $signer) => ['name' => trim($signer['name']), 'designation' => trim($signer['designation'])])
+                ->values()
+                ->all(),
+        ]);
+
+        return $this->backToTab('kpi', 'Saved — the Procurement Evaluation is signed by them now.');
     }
 
     /**

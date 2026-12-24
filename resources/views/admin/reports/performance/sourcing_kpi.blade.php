@@ -21,6 +21,11 @@
         $average = fn (?int $seconds) => $seconds === null ? '—' : \App\Models\Setting::durationLabel($seconds);
         $isThisMonth = $month === $thisMonth;
         $exportQuery = array_filter(['month' => $month, 'people' => request()->query('people')]);
+
+        // A figure entered by hand on the person's Procurement Evaluation, in place of the system's.
+        $enteredMark = fn (array $row, string $key, string $system) => in_array($key, $row['entered'] ?? [], true)
+            ? '<i class="bi bi-pencil-square kpi-entered" title="'.e("Entered on the evaluation — the system's figure is {$system}").'"></i> '
+            : '';
     @endphp
 
     <div class="card mb-3">
@@ -73,7 +78,7 @@
                     @forelse ($report['rows'] as $row)
                         <tr>
                             <td class="fw-semibold text-nowrap">
-                                {{ $row['user']->name }}
+                                <a href="{{ route('admin.reports.procurement-evaluation', ['person' => $row['user']->id, 'month' => $month]) }}" class="report-person-link" title="Open {{ $row['user']->name }}'s Procurement Evaluation">{{ $row['user']->name }}</a>
                                 @if ($row['joinedOn'] === null)
                                     <span class="badge badge-soft-secondary ms-1" title="Their join date isn't on their user page, so every working day expects the full {{ \App\Models\Setting::kpiSettledRate() }} RFQs">Join date not set</span>
                                 @endif
@@ -81,7 +86,7 @@
                                     <span class="badge badge-soft-secondary ms-1">Deactivated</span>
                                 @endif
                             </td>
-                            <td class="text-end">{{ number_format($row['days']) }}</td>
+                            <td class="text-end">{!! $enteredMark($row, 'days', number_format($row['system']['days'])) !!}{{ number_format($row['days']) }}</td>
                             <td class="text-end">{{ number_format($row['expected']) }}</td>
                             <td class="text-end">{{ number_format($row['received']) }}</td>
                             <td class="text-end">{{ number_format($row['completed']) }}</td>
@@ -91,10 +96,10 @@
                             <td class="text-end">{{ number_format($row['items']) }}</td>
                             <td class="text-end">{{ number_format($row['rejected']) }}</td>
                             <td class="text-end">{{ number_format($row['overdue']) }}</td>
-                            <td class="text-end">{{ number_format($row['callsPerDay'], 2) }}</td>
-                            <td class="text-end">{{ number_format($row['won']) }}</td>
-                            <td class="text-end">{{ $percent($row['winRate']) }}</td>
-                            <td class="text-end">{{ number_format($row['unattendedCalls']) }}</td>
+                            <td class="text-end">{!! $enteredMark($row, 'callsPerDay', number_format($row['system']['callsPerDay'], 2)) !!}{{ number_format($row['callsPerDay'], 2) }}</td>
+                            <td class="text-end">{!! $enteredMark($row, 'won', number_format($row['system']['won'])) !!}{{ number_format($row['won']) }}</td>
+                            <td class="text-end">{!! $enteredMark($row, 'winRate', $percent($row['system']['winRate'])) !!}{{ $percent($row['winRate']) }}</td>
+                            <td class="text-end">{!! $enteredMark($row, 'unattendedCalls', number_format($row['system']['unattendedCalls'])) !!}{{ number_format($row['unattendedCalls']) }}</td>
                         </tr>
                     @empty
                         <tr>
@@ -137,7 +142,7 @@
     @endphp
     @include('admin.reports.performance._how_counted', ['points' => [
         'a — Working days: the days of their working week in the month that aren\'t company holidays (Settings → Monthly KPI) or a full-day leave HR Executive approved, from the day they joined (their user page), and before any deactivation. In the month we\'re in, up to today.',
-        "b — Expected RFQs: worked out day by day, by how many working days they'd been with the company that day ({$tierText} a day). Without a join date, every day expects the full rate.",
+        "b — Expected RFQs: worked out day by day, by how many working days they'd been with the company that day ({$tierText} a day). Without a join date, every day expects the full rate. From the day they were made permanent (their user page), every day expects ".\App\Models\Setting::kpiPermanentRate().'.',
         'c — RFQs received: the RFQs they were given a part of in the month, from when they first had it. d — Quotations completed: the RFQs they finalized in the month.',
         'e and f — d as a percentage of b, and of c; 0 when there\'s nothing to divide by.',
         'Average completion time: for each part they finalized in the month, the working time from receiving it to finalizing it. Items: the items of the RFQs they received.',
@@ -145,6 +150,7 @@
         'Overdue RFQs: the RFQs whose Sourcing time went over its target, counted in the month their Sourcing work on it finished — or, still with them, in the month we\'re in.',
         'g — Successful calls a day: the successful supplier calls they entered for the month, divided by a. k — The unattended calls from suppliers they entered.',
         'h — Winning quotations: the RFQs they finalized that the General Manager approved in the month. i — h as a percentage of d.',
+        'A pencil marks a figure entered by hand on the person\'s Procurement Evaluation (click their name): their working days, successful calls a day, winning quotations, winning rate or unattended calls. It takes the place of the system\'s, which shows when you point at the pencil.',
         'Total: everyone\'s figures added up, an RFQ once for each person who had it; its rates are worked out from its sums. The Excel download has the same figures, with the rates as live formulas.',
     ]])
 @endsection

@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
 use Spatie\Permission\Contracts\Role as RoleContract;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'employee_number', 'joined_on', 'password'])]
+#[Fillable(['name', 'email', 'employee_number', 'joined_on', 'permanent_on', 'password'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -159,6 +159,7 @@ class User extends Authenticatable
             'preferences' => 'array',
             'deactivated_at' => 'datetime',
             'joined_on' => 'immutable_date',
+            'permanent_on' => 'immutable_date',
         ];
     }
 
@@ -464,6 +465,17 @@ class User extends Authenticatable
     public function canEditSourcingFigures(): bool
     {
         return $this->can('reports.sourcing-figures');
+    }
+
+    /**
+     * Whether this person enters a Sourcing member's month figures by hand
+     * on their Procurement Evaluation (App\Models\ProcurementEvaluation) —
+     * Admin, Senior Operations, Operation Assistant Trainee and HR Executive
+     * to begin with.
+     */
+    public function canEditEvaluationFigures(): bool
+    {
+        return $this->can('reports.evaluation-figures');
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ProcurementEvaluation;
 use App\Models\Rfq;
 use App\Models\Role;
 use App\Models\Setting;
@@ -11,9 +12,12 @@ use App\Models\User;
 use App\PerformanceReports;
 use App\Spreadsheet;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -31,7 +35,10 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * created, and how many are completed. The GM Rejections report (since
  * 2026-12-08) is the General Manager's, Admin's and HR Executive's alone
  * (reports.gm-rejections). The Data Entry Rejections report (since
- * 2026-12-20) lists the errors Sourcing rejected back to Data Entry. The person reports take
+ * 2026-12-20) lists the errors Sourcing rejected back to Data Entry. The
+ * Procurement Evaluation (since 2026-12-24) is one Sourcing member's month
+ * as the business's evaluation form has it, rated, with the figures it asks
+ * to enter by hand (reports.evaluation-figures). The person reports take
  * one person, several or everyone, and a day range or a month; each has its
  * totals at the bottom and sorts by name, date, RFQ count or item count. The
  * figures come from App\PerformanceReports.
@@ -287,6 +294,79 @@ class PerformanceReportController extends Controller
     }
 
     /**
+     * One Sourcing member's Procurement Evaluation for the month picked
+     * (App\PerformanceReports::procurementEvaluation()) — the business's
+     * Procurement Evaluation Report, to print and sign. The person picked
+     * (person), else the first in Sourcing who isn't deactivated.
+     */
+    public function procurementEvaluation(Request $request): View
+    {
+        $this->authorizeReports($request);
+
+        $everyone = PerformanceReports::people('Sourcing');
+        [$month, $thisMonth] = $this->month($request);
+        $person = $everyone->firstWhere('id', (int) $request->query('person'))
+            ?? $everyone->first(fn (User $member) => ! $member->isDeactivated())
+            ?? $everyone->first();
+
+        return view('admin.reports.performance.procurement_evaluation', [
+            'evaluation' => $person === null ? null : (new PerformanceReports)->procurementEvaluation($person, $month),
+            'person' => $person,
+            'everyone' => $everyone,
+            'month' => $month,
+            'monthLabel' => CarbonImmutable::parse("{$month}-01")->format('F Y'),
+            'thisMonth' => $thisMonth,
+            'signOff' => Setting::evaluationSignOff(),
+        ]);
+    }
+
+    /**
+     * Saves the figures of a Sourcing member's month that the evaluation
+     * form asks to enter by hand (ProcurementEvaluation::FIGURES) — with
+     * reports.evaluation-figures. A figure left blank goes back to the
+     * system's own.
+     */
+    public function updateProcurementEvaluation(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->canEditEvaluationFigures(), 403, 'Your role can\'t enter the evaluation\'s figures.');
+
+        [, $thisMonth] = $this->month($request);
+
+        $validated = $request->validateWithBag('evaluation', [
+            'person' => ['required', 'integer', Rule::in(PerformanceReports::people('Sourcing')->pluck('id'))],
+            'month' => ['required', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/', function (string $attribute, mixed $value, Closure $fail) use ($thisMonth): void {
+                if ($value > $thisMonth) {
+                    $fail('Pick this month or an earlier one.');
+                }
+            }],
+            'working_days' => ['nullable', 'integer', 'between:0,31'],
+            'calls_per_day' => ['nullable', 'numeric', 'between:0,99999.99', 'decimal:0,2'],
+            'winning_quotations' => ['nullable', 'integer', 'between:0,100000'],
+            'winning_rate' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,2'],
+            'unattended_calls' => ['nullable', 'integer', 'between:0,100000'],
+        ], [
+            'person.in' => 'Pick someone in Sourcing.',
+            'month.regex' => 'Pick a month.',
+            'working_days.between' => 'Give from 0 to 31 days.',
+            'decimal' => 'Give it to no more than 2 decimal places.',
+            'integer' => 'Give a whole number.',
+            'numeric' => 'Give a number.',
+        ]);
+
+        ProcurementEvaluation::record((int) $validated['person'], $validated['month'], [
+            'working_days' => $validated['working_days'] ?? null,
+            'calls_per_day' => $validated['calls_per_day'] ?? null,
+            'winning_quotations' => $validated['winning_quotations'] ?? null,
+            'winning_rate' => $validated['winning_rate'] ?? null,
+            'unattended_calls' => $validated['unattended_calls'] ?? null,
+        ], $request->user());
+
+        return redirect()
+            ->route('admin.reports.procurement-evaluation', ['person' => $validated['person'], 'month' => $validated['month']])
+            ->with('status', 'Saved — the evaluation and the Sourcing KPI report use the figures entered.');
+    }
+
+    /**
      * The Sourcing KPI workbook's rows (sourcingKpiExport()): codes, headings,
      * a row a person from row 3, and the total.
      *
@@ -324,7 +404,8 @@ class PerformanceReportController extends Controller
                 $sum('overdue'),
                 $figures['callsPerDay'],
                 $sum('won'),
-                $rate('won', 'completed', $row, $figures['winRate']),
+                // A winning rate entered on the evaluation is written as it is, not worked out.
+                in_array('winRate', $figures['entered'] ?? [], true) ? $figures['winRate'] : $rate('won', 'completed', $row, $figures['winRate']),
                 $sum('unattendedCalls'),
             ];
         };

@@ -135,6 +135,7 @@
                                                         data-email="{{ $user->email }}"
                                                         data-employee-number="{{ $user->employee_number }}"
                             data-joined-on="{{ $user->joined_on?->toDateString() }}"
+                            data-permanent-on="{{ $user->permanent_on?->toDateString() }}"
                                                         data-roles="{{ $user->roles->pluck('name')->join(',') }}"
                             data-categories="{{ $user->jobCategories->pluck('id')->join(',') }}">
                                                     <i class="bi bi-pencil"></i> Edit

@@ -399,6 +399,7 @@ function rfqmsBoot() {
             form.querySelector('#edit-email').value = button.dataset.email || '';
             form.querySelector('#edit-employee_number').value = button.dataset.employeeNumber || '';
             form.querySelector('#edit-joined_on').value = button.dataset.joinedOn || '';
+            form.querySelector('#edit-permanent_on').value = button.dataset.permanentOn || '';
             // Only an Admin's form has a password (see users/_form.blade.php).
             form.querySelectorAll('#edit-password, #edit-password_confirmation').forEach(function (field) { field.value = ''; });
 

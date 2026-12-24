@@ -53,6 +53,19 @@
         <div class="form-text">The day they started with the company. The Sourcing KPI report counts their daily RFQ target from it.</div>
     </div>
 
+    {{-- The day their probation ended (users.permanent_on): from it the
+         Sourcing KPI report and the Procurement Evaluation expect
+         Setting::kpiPermanentRate() RFQs a day of them. --}}
+    <div class="col-md-6">
+        <label for="{{ $idPrefix }}-permanent_on" class="form-label">Permanent from <span class="text-muted-soft fw-normal">(optional)</span></label>
+        <input type="date" name="permanent_on" id="{{ $idPrefix }}-permanent_on" class="form-control @error('permanent_on', $idPrefix) is-invalid @enderror"
+               value="{{ $showOld ? old('permanent_on') : '' }}">
+        @error('permanent_on', $idPrefix)
+            <div class="invalid-feedback">{{ $message }}</div>
+        @enderror
+        <div class="form-text">The day their probation ended and they were made permanent. Leave it blank while they're on probation.</div>
+    </div>
+
     @if ($mode === 'edit' && ! auth()->user()->can('users.set-password'))
         {{-- Only with users.set-password is someone's password set; anyone
              else sends a link (the envelope on the list). --}}

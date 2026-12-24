@@ -2,7 +2,6 @@
 
 use App\Models\Attendance;
 use App\Models\AttendanceSheet;
-use App\PerformanceReports;
 use App\Models\Rfq;
 use App\Models\RfqComment;
 use App\Models\RfqReturn;
@@ -10,6 +9,7 @@ use App\Models\Setting;
 use App\Models\SourcingDayFigure;
 use App\Models\SourcingExpectedRfq;
 use App\Models\User;
+use App\PerformanceReports;
 use App\Spreadsheet;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -199,7 +199,8 @@ it('works out what each person received, completed, had rejected, let go overdue
     septemberKpiWork();
 
     ['rows' => $rows, 'total' => $total] = kpiReport('2026-09');
-    $riley = collect($rows['Riley Chen'])->except(['user', 'durations', 'average'])->all();
+    // permanentOn, segments, entered and system are the Procurement Evaluation's (ProcurementEvaluationTest).
+    $riley = collect($rows['Riley Chen'])->except(['user', 'durations', 'average', 'permanentOn', 'segments', 'entered', 'system'])->all();
 
     expect($riley)->toBe([
         'joinedOn' => null,
@@ -221,6 +222,8 @@ it('works out what each person received, completed, had rejected, let go overdue
         'won' => 1,
         'winRate' => 50.0,
         'unattendedCalls' => 3,
+        // The evaluation's o: (2 completed − 1 overdue) − 66 expected.
+        'targetExceeded' => -65,
     ])
         ->and($rows['Riley Chen']['average'])->toBeGreaterThan(0)
         ->and(collect($rows['Sam Rivera'])->only(['days', 'expected', 'completed', 'rateOfExpected', 'winRate'])->all())->toBe(['days' => 22, 'expected' => 66, 'completed' => 0, 'rateOfExpected' => 0.0, 'winRate' => 0.0])

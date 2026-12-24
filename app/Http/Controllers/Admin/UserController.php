@@ -553,6 +553,7 @@ class UserController extends Controller implements HasMiddleware
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'employee_number' => $this->employeeNumberRules(),
             'joined_on' => ['nullable', 'date_format:Y-m-d'],
+            'permanent_on' => $this->permanentOnRules($request),
             'sign_in' => ['nullable', Rule::in($setsPasswords ? ['email_link', 'password'] : ['email_link'])],
             'password' => ['exclude_unless:sign_in,password', 'required', 'string', 'min:8', 'confirmed'],
             'roles' => ['array'],
@@ -561,6 +562,7 @@ class UserController extends Controller implements HasMiddleware
             'job_categories.*' => ['integer', 'exists:job_categories,id'],
         ], [
             ...self::EMPLOYEE_NUMBER_MESSAGES,
+            'permanent_on.after_or_equal' => 'They can\'t be made permanent before the day they joined.',
             'sign_in.in' => 'Your role can\'t set a password for someone — email them a link instead.',
             'roles.*.in' => 'Pick from the roles listed.',
             'job_categories.*.exists' => 'Pick from the job categories listed.',
@@ -578,6 +580,7 @@ class UserController extends Controller implements HasMiddleware
             'email' => $validated['email'],
             'employee_number' => $validated['employee_number'] ?? null,
             'joined_on' => $validated['joined_on'] ?? null,
+            'permanent_on' => $validated['permanent_on'] ?? null,
             // Without one set here nobody knows it — they set their own from the email.
             'password' => Hash::make($setsPassword ? $validated['password'] : Str::random(64)),
         ]);
@@ -717,6 +720,7 @@ class UserController extends Controller implements HasMiddleware
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'employee_number' => $this->employeeNumberRules($user),
             'joined_on' => ['nullable', 'date_format:Y-m-d'],
+            'permanent_on' => $this->permanentOnRules($request),
             'password' => $request->user()->can('users.set-password') ? ['nullable', 'string', 'min:8', 'confirmed'] : ['prohibited'],
             'roles' => ['array'],
             'roles.*' => ['string', Rule::in($this->assignableRoles($request->user())->pluck('name'))],
@@ -724,6 +728,7 @@ class UserController extends Controller implements HasMiddleware
             'job_categories.*' => ['integer', 'exists:job_categories,id'],
         ], [
             ...self::EMPLOYEE_NUMBER_MESSAGES,
+            'permanent_on.after_or_equal' => 'They can\'t be made permanent before the day they joined.',
             'password.prohibited' => 'Your role can\'t set someone\'s password — send them a link instead.',
             'roles.*.in' => 'Pick from the roles listed.',
             'job_categories.*.exists' => 'Pick from the job categories listed.',
@@ -747,6 +752,11 @@ class UserController extends Controller implements HasMiddleware
             $user->joined_on = $validated['joined_on'];
         }
 
+        // The day they were made permanent (Sourcing KPI report, Procurement Evaluation), when the form sent it.
+        if (array_key_exists('permanent_on', $validated)) {
+            $user->permanent_on = $validated['permanent_on'];
+        }
+
         if (! empty($validated['password'])) {
             $user->password = Hash::make($validated['password']);
         }
@@ -756,6 +766,20 @@ class UserController extends Controller implements HasMiddleware
         $this->syncJobCategories($user, $validated['job_categories'] ?? []);
 
         return $this->backFrom($request, $user)->with('status', 'User updated successfully.');
+    }
+
+    /**
+     * The rules for the day someone was made permanent (users.permanent_on):
+     * a day, no earlier than the day they joined when that's given.
+     *
+     * @return array<int, string>
+     */
+    private function permanentOnRules(Request $request): array
+    {
+        return array_merge(
+            ['nullable', 'date_format:Y-m-d'],
+            is_string($request->input('joined_on')) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $request->input('joined_on')) === 1 ? ['after_or_equal:joined_on'] : [],
+        );
     }
 
     /**

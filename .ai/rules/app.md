@@ -116,13 +116,15 @@ Since 2026-11-28, at the user's request, reports/sourcing-kpi (reports.performan
 
 What each column counts, as decided with the user:
 - A: working days in their own working week (Setting::weekOn()), excluding company holidays (Setting::holidays(), Settings → Monthly KPI), from users.joined_on and before deactivation.
-- B: the expected RFQs, summed day by day by tenure in working days (Setting::KPI_DAILY_RFQS: days 1–2 0, 3–5 1, 6–60 2, then Setting::kpiSettledRate(), default 3). With no join date, every day gets the full rate and the row shows "Join date not set".
+- B: the expected RFQs, summed day by day by tenure in working days (Setting::KPI_DAILY_RFQS: days 1–2 0, 3–5 1, 6–60 2, then Setting::kpiSettledRate(), default 3). With no join date, every day gets the full rate and the row shows "Join date not set". Since 2026-12-24, from users.permanent_on (set by Admin or HR Executive on the user form, never before joined_on), every day gets Setting::kpiPermanentRate() (default 2) whatever the tier. kpiDays() returns the segments (label, rate, days) that the evaluation prints.
 - C/D/G/H: sourcingMonthly()'s received, completed, average and items.
 - I: rfq_returns rows to 'sourcing' with is_return false (a reviewer's Reject, not a Return), RFQs counted once.
 - J: overdueRfqs(). A part whose Sourcing time exceeds its target counts in the month its Sourcing work last finished, or in the current month while still open.
 - K/N: from SourcingDayFigure.
 - L ("won"): the person's finalized parts that the General Manager approved in the month. The user chose this because the app doesn't record customer wins.
 - E/F/M: rates, rounded to 2 places, 0 when dividing by 0.
+
+Since 2026-12-24, figures entered on someone's Procurement Evaluation (ProcurementEvaluation, one row per user per "Y-m") replace the counted ones in sourcingKpi() itself, so the page, the workbook and the evaluation agree: days (a), callsPerDay (g), won (h), winRate (i), unattendedCalls (k). A blank stays the system's. When a is entered, the system's g is worked out over that a, and b is still counted day by day. Each row carries entered (keys) and system (what was counted), and the page marks entered cells with a pencil. An entered winRate is written to the workbook as a value, not the live formula. targetExceeded (o) = completed − overdue − expected, which can be negative.
 
 The Excel export (sourcingKpiExport) writes row 1 codes, row 2 headings, people from row 3, then Total. E/F/M are live IF(…=0,0,ROUND(…,2)) formulas, and the total's counts are SUM formulas. Since 2026-12-11 holidays are also days off everywhere time is counted (see models.md, "Company holidays are days off everywhere"). Change a definition here, not in the view, so the page and the workbook agree. Covered by tests/Feature/SourcingKpiReportTest.php.
 
@@ -143,3 +145,9 @@ Since 2026-12-20, reports/data-entry-rejections (reports.performance, no permiss
 
 ## Report working days leave out approved full-day leave (PerformanceReports::isWorkingDay())
 Since 2026-12-23, at the user's request (a Sourcing member's approved Saturday leave still counted as worked), PerformanceReports::isWorkingDay() is false on a day the approved sheet has the person on a full-day leave (isOnLeave(), via Attendance::book()/statusIn()). That covers Sourcing/Data Entry Daily rows, the assigned expected RFQs (expectedRfqs(), usualExpectedRfqs()) and the Sourcing KPI's Col A/B (kpiDays(), tenure too). A half day is still a working day; an unapproved or returned sheet doesn't count. It applies whether or not Settings → Working Hours "Attendance from" is set (see models.md, "An approved mark always counts"). New per-person working-day counts must go through isWorkingDay().
+
+## Procurement Evaluation is built from the Sourcing KPI row
+Since 2026-12-24, at the user's request (their Procurement Evaluation Report PDF), reports/procurement-evaluation (reports.performance, tab "Sourcing · Evaluation") shows one Sourcing member's month as the business's form: items a–o, ratings, sign-off and notes. PerformanceReports::procurementEvaluation() wraps sourcingKpi() for one person, so a definition change goes in sourcingKpi(), never the view.
+- Items a, g, h, i and k can be entered by hand (ProcurementEvaluation; permission reports.evaluation-figures, defaults admin, hbds-operations, operation-assistant-trainee, hr-executive). Blank means the system's figure. All boxes blank deletes the row.
+- App\EvaluationRatings holds the bands. A figure between two bands takes the lower one; any win above 0% is at least Low. e, f, g, i and j are rated; a rating is null when there's nothing to divide by.
+- PE No. is derived (PE-YYYYMM-user id padded to 4), not stored. Sign-off names and designations come from Setting::evaluationSignOff() (Settings → Monthly KPI), defaulting to the form's Janani Silva and Shashikala Edirisinghe. Covered by tests/Feature/ProcurementEvaluationTest.php.
