@@ -2770,18 +2770,37 @@ class RfqController extends Controller implements HasMiddleware
         $comment = trim((string) $request->input('comment'));
         $comment = $comment === '' && $files === [] ? null : $comment;
         $submittedBy = $this->doneBy($request, 'GMs Operations');
+        $lastCommentId = (int) RfqComment::query()->where('rfq_id', $rfq->id)->max('id');
 
         if ($part === null) {
             RfqComment::attachingFiles($rfq, $files, fn () => $rfq->recordGmAssistantDetails($submittedBy, $comment));
+            $this->messageMentionsSince($rfq, $lastCommentId);
 
             return redirect()->back()->with('status', 'Submitted — forwarded to General Manager.');
         }
 
         RfqComment::attachingFiles($rfq, $files, fn () => $rfq->recordGmAssistantPart($part, $submittedBy, $comment));
+        $this->messageMentionsSince($rfq, $lastCommentId);
 
         return redirect()->back()->with('status', $rfq->stage === 'gm_review'
             ? 'Submitted — every part is through, forwarded to General Manager.'
             : "Submitted {$rfq->partNumberLabel($part)} — forwarded to General Manager.");
+    }
+
+    /**
+     * Sends each person @mentioned in the comments posted on $rfq since
+     * $lastCommentId (the Submit prompt's comment, an action comment) the
+     * mention in Messages, as a plain comment's are (RfqComment::messageMentionedUsers()).
+     */
+    private function messageMentionsSince(Rfq $rfq, int $lastCommentId): void
+    {
+        RfqComment::query()
+            ->where('rfq_id', $rfq->id)
+            ->where('id', '>', $lastCommentId)
+            ->whereNotNull('body')
+            ->where('body', '!=', '')
+            ->get()
+            ->each(fn (RfqComment $posted) => $posted->messageMentionedUsers());
     }
 
     /**

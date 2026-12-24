@@ -1571,10 +1571,8 @@
             : collect();
     @endphp
 
-    {{-- Everyone who can be @mentioned in a comment, with their roles and
-         picture, for the dropdown in admin.js (RfqComment::mentionDirectory()) —
-         kept as inert JSON so it never executes as markup. --}}
-    <script type="application/json" id="rfq-mention-users">{!! json_encode(\App\Models\RfqComment::mentionDirectory(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
+    {{-- Everyone who can be @mentioned in a comment, for the dropdown in admin.js. --}}
+    @include('admin.rfqs._mention_users')
 
     <div class="card mb-3">
         <div class="card-header">Activity Timeline ({{ $commentCount }} comments)</div>

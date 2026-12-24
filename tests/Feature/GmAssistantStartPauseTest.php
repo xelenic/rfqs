@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\PrivateMessage;
 use App\Models\Rfq;
 use App\Models\RfqComment;
 use App\Models\RfqStep;
@@ -284,4 +285,42 @@ it('puts Start, Pause and Submit on the RFQ\'s own page, part by part', function
         ->toMatch('/js-gm-assistant-submit"[^>]*data-part="1"/')
         ->toContain('action="'.route('admin.rfqs.start-gm-assistant', $rfq).'"')
         ->not->toMatch('/js-gm-assistant-submit"[^>]*data-part=""/');
+});
+
+it('lets the Submit comment @mention anyone, who gets it in Messages, highlighted on the RFQ', function () {
+    $rfq = readyForGmAssistant();
+    $casey = userWithRole('GMs Operations');
+    $riley = tap(userWithRole('Sourcing'))->update(['name' => 'Riley Chen']);
+    $general = tap(userWithRole('General Manager'))->update(['name' => 'Gayan Perera']);
+
+    gmsClock('09:30');
+    gmAssistantDoes($casey, 'start', $rfq);
+    gmsClock('09:50');
+    test()->actingAs($casey)->from(route('admin.rfqs.index', ['status' => 'Pending']))
+        ->patch(route('admin.rfqs.gm-assistant-details', $rfq), ['part' => 1, 'comment' => 'Prices checked — @Riley Chen and @Gayan Perera, the flanges changed.'])
+        ->assertSessionHas('status');
+
+    $comment = RfqComment::query()->where('action', 'gm_assistant_submitted')->sole();
+    $messages = PrivateMessage::query()->where('rfq_comment_id', $comment->id)->orderBy('recipient_id')->get();
+
+    expect($messages->pluck('recipient_id')->sort()->values()->all())->toBe(collect([$riley->id, $general->id])->sort()->values()->all())
+        ->and($messages->every(fn (PrivateMessage $message) => $message->sender_id === $casey->id))->toBeTrue()
+        ->and($messages->first()->body)->toStartWith("Mentioned you on RFQ9401 — Valves:\nPrices checked");
+
+    test()->actingAs(userWithRole('Admin'))->get(route('admin.rfqs.show', $rfq))
+        ->assertSee('<span class="mention-highlight">@Riley Chen</span>', false);
+});
+
+it('offers the @mention list in the Submit prompt, once a page', function () {
+    $rfq = readyForGmAssistant();
+    $casey = userWithRole('GMs Operations');
+    gmsClock('09:30');
+    gmAssistantDoes($casey, 'start', $rfq);
+
+    foreach ([route('admin.rfqs.index', ['status' => 'Pending']), route('admin.rfqs.show', $rfq)] as $page) {
+        $html = test()->actingAs($casey)->get($page)->assertOk()->getContent();
+
+        expect(substr_count($html, 'id="rfq-mention-users"'))->toBe(1)
+            ->and($html)->toContain('id="gm-assistant-comment" rows="4" maxlength="2000" class="form-control js-mention-input" data-mention-highlight');
+    }
 });

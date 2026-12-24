@@ -108,7 +108,7 @@
     </div>
 
     {{-- Who can be @mentioned, for the dropdown in admin.js (RfqComment::mentionDirectory()). --}}
-    <script type="application/json" id="rfq-mention-users">{!! json_encode(\App\Models\RfqComment::mentionDirectory(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
+    @include('admin.rfqs._mention_users')
 @endsection
 
 @push('scripts')

@@ -3,9 +3,12 @@
     whole RFQ) by the Submit button that opens it (_gm_assistant_submit,
     admin.js .js-gm-assistant-submit). A comment for the General Manager,
     and photos, are optional: whatever's given is posted to the
-    RFQ's thread as GM Assistant's as it goes on. See
-    RfqController::submitGmAssistantDetails().
+    RFQ's thread as GM Assistant's as it goes on. The comment can @mention
+    anyone (the dropdown in admin.js, _mention_users), highlighted as it's
+    written (data-mention-highlight); each one mentioned gets it in Messages.
+    See RfqController::submitGmAssistantDetails().
 --}}
+@include('admin.rfqs._mention_users')
 <div class="modal fade" id="gmAssistantSubmitModal" tabindex="-1" aria-labelledby="gmAssistantSubmitModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form method="POST" id="gmAssistantSubmitForm" action="#" class="modal-content" enctype="multipart/form-data">
@@ -26,9 +29,9 @@
                 <label class="form-label" for="gm-assistant-comment">
                     Comment <span class="text-muted-soft fw-normal">(optional)</span>
                 </label>
-                <textarea name="comment" id="gm-assistant-comment" rows="4" maxlength="2000" class="form-control"
-                          placeholder="Anything the General Manager should know?"></textarea>
-                <div class="form-text">Posted to this RFQ's comments, where the General Manager will read it.</div>
+                <textarea name="comment" id="gm-assistant-comment" rows="4" maxlength="2000" class="form-control js-mention-input" data-mention-highlight
+                          placeholder="Anything the General Manager should know? Type @ to mention someone."></textarea>
+                <div class="form-text">Posted to this RFQ's comments, where the General Manager will read it. Anyone you @mention gets it in Messages too.</div>
 
                 @include('admin.rfqs._attachments_input', ['attachmentsId' => 'gm-assistant-attachments'])
 

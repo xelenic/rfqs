@@ -2847,9 +2847,10 @@ function rfqmsBoot() {
     // dropdown of all the staff, each with their picture and roles (data
     // from the JSON island in show.blade.php, RfqComment::mentionDirectory());
     // picking one inserts "@Full Name " at the cursor. What's typed after the
-    // "@" matches a name or a role.
-    // Rendered mentions are highlighted server-side, see
-    // RfqComment::bodyWithMentions().
+    // "@" matches a name or a role. Any page with a box includes
+    // rfqs/_mention_users. Rendered mentions are highlighted server-side, see
+    // RfqComment::bodyWithMentions(); a box with data-mention-highlight
+    // highlights them as they're written, too.
     (function () {
         var dataEl = document.getElementById('rfq-mention-users');
         var inputs = document.querySelectorAll('.js-mention-input');
@@ -2894,8 +2895,79 @@ function rfqmsBoot() {
             var newCaret = (before + inserted).length;
             activeTextarea.setSelectionRange(newCaret, newCaret);
             activeTextarea.focus();
+            refreshHighlight(activeTextarea);
 
             closeDropdown();
+        }
+
+        // A box marked data-mention-highlight shows each @mention (picked, or
+        // typed in full) highlighted as it's written. A textarea can't colour
+        // part of its text, so a see-through copy of it lies on top, laid out
+        // the same, with each mention marked — as RfqComment::bodyWithMentions()
+        // finds them: whole names, longest first.
+        var mentionPattern = (function () {
+            var names = mentionUsers
+                .map(function (u) { return u.name; })
+                .filter(function (name, index, all) { return name && all.indexOf(name) === index; })
+                .sort(function (a, b) { return b.length - a.length; })
+                .map(function (name) { return name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+            try {
+                return names.length ? new RegExp('@(?:' + names.join('|') + ')(?![\\p{L}\\p{N}])', 'gu') : null;
+            } catch (e) {
+                return null;
+            }
+        })();
+        var COPIED_STYLES = ['boxSizing', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textIndent', 'textTransform', 'tabSize',
+            'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'];
+
+        function escapeHtml(text) {
+            return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function refreshHighlight(textarea) {
+            var overlay = textarea && textarea._mentionOverlay;
+            if (!overlay) return;
+
+            var style = window.getComputedStyle(textarea);
+            COPIED_STYLES.forEach(function (key) { overlay.style[key] = style[key]; });
+            // Its scrollbar, if any, narrows the text: narrow the copy to match.
+            var scrollbar = textarea.offsetWidth - textarea.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+            overlay.style.paddingRight = (parseFloat(style.paddingRight) + Math.max(0, scrollbar)) + 'px';
+
+            var text = textarea.value;
+            var html = '';
+            var last = 0;
+            var match;
+            mentionPattern.lastIndex = 0;
+            while ((match = mentionPattern.exec(text)) !== null) {
+                html += escapeHtml(text.slice(last, match.index)) + '<mark>' + escapeHtml(match[0]) + '</mark>';
+                last = match.index + match[0].length;
+            }
+            // A last empty line needs something on it, or the copy is a line short.
+            overlay.innerHTML = html + escapeHtml(text.slice(last)) + '\u200b';
+            overlay.scrollTop = textarea.scrollTop;
+        }
+
+        function highlightMentionsIn(textarea) {
+            if (!('mentionHighlight' in textarea.dataset) || !mentionPattern || textarea._mentionOverlay) return;
+
+            var field = document.createElement('div');
+            field.className = 'mention-field';
+            textarea.parentNode.insertBefore(field, textarea);
+            field.appendChild(textarea);
+
+            var overlay = document.createElement('div');
+            overlay.className = 'mention-overlay';
+            overlay.setAttribute('aria-hidden', 'true');
+            field.appendChild(overlay);
+            textarea._mentionOverlay = overlay;
+
+            textarea.addEventListener('input', function () { refreshHighlight(textarea); });
+            textarea.addEventListener('scroll', function () { overlay.scrollTop = textarea.scrollTop; });
+            // Closing the popup resets the form, which fires no input.
+            if (textarea.form) textarea.form.addEventListener('reset', function () { setTimeout(function () { refreshHighlight(textarea); }, 0); });
+            if (window.ResizeObserver) new ResizeObserver(function () { refreshHighlight(textarea); }).observe(textarea);
+            refreshHighlight(textarea);
         }
 
         function renderSuggestions(textarea, query) {
@@ -2969,6 +3041,11 @@ function rfqmsBoot() {
         }
 
         inputs.forEach(function (textarea) {
+            // Live updates boot again: a box still on the page keeps what it has.
+            if (textarea.dataset.mentionBound) return;
+            textarea.dataset.mentionBound = '1';
+            highlightMentionsIn(textarea);
+
             textarea.addEventListener('input', function () {
                 var caret = textarea.selectionStart;
                 var value = textarea.value;

@@ -8242,3 +8242,33 @@ tr.is-deactivated > td:not(:last-child) {
   font-weight: inherit;
   line-height: inherit;
 }
+
+/* @mentions highlighted as they're written (admin.js highlightMentionsIn(),
+   a box with data-mention-highlight): a see-through copy of the box's text
+   on top of it, laid out the same, with each mention tinted. Clicks and
+   typing go through to the box underneath. */
+.mention-field {
+  position: relative;
+}
+
+.mention-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-style: solid;
+  border-color: transparent;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.mention-overlay mark {
+  padding: 0;
+  margin: 0;
+  color: transparent;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--rfq-primary) 22%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--rfq-primary) 35%, transparent);
+}
