@@ -3,8 +3,8 @@
     (sourcing_summary_days), laid out as the business's sheet (see
     Admin\PerformanceReportController::sourcingSummary(), App\PerformanceReports::
     sourcingSummary()): for each person picked, over a day or a range, the RFQs
-    they finalized and still have pending, with their items, those waiting for
-    the customer's clarification and the supplier calls they entered, with a
+    they finalized and still have pending, with their items, those on hold
+    (pending for the customer's clarification) and the supplier calls they entered, with a
     total; then the RFQs expected of them and those received from them (the
     ones they finalized). The figures
     typed in by hand are yellow, as on the sheet (SourcingDayFigure). On one day,
@@ -176,7 +176,8 @@
     @include('admin.reports.performance._how_counted', ['points' => [
         'An RFQ counts once for each person who had a part of it, and once in the total — its items are the RFQ\'s number of items.',
         'Finalized: the RFQs the person finalized (Sourcing\'s Finalize) in these dates.',
-        'Pending: at the end of the last day, the RFQs they\'d been given and not yet finalized — those waiting for the customer\'s clarification are left out and counted on their own, and cancelled ones aren\'t counted.',
+        'Pending: at the end of the last day, the RFQs they\'d been given and not yet finalized — those on hold are left out and counted on their own, and cancelled ones aren\'t counted.',
+        'RFQ pending for Customer Clarifications: the RFQs they\'d been given and not yet finalized that were on hold at the end of the last day.',
         'Received: the RFQs Senior Operations received from them — the ones they finalized, so it\'s the same as RFQ Finalized Successfully.',
         'Click an RFQ figure to see its RFQs: each one\'s customer code, priority, items, when it was finalized or received, and where it is now.',
         'Yellow figures are typed in, not worked out: each Sourcing member enters their supplier calls on their dashboard. Expected RFQs are each person\'s expected RFQ count, assigned by an Admin on their user page, on each of their working days (not a day HR Executive approved as a full-day leave); for someone without one, it\'s typed in here for the day. A dash means nothing has been entered.',

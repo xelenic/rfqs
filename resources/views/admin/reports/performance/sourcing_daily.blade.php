@@ -129,8 +129,8 @@
     @include('admin.reports.performance._how_counted', ['points' => [
         'An RFQ counts once for each person who had a part of it, and once in a total — its items are the RFQ\'s number of items.',
         'Finalized: the RFQs the person finalized (Sourcing\'s Finalize) that day.',
-        'Pending: at the end of the day, the RFQs they\'d been given and not yet finalized — those waiting for the customer\'s clarification are left out and counted on their own, and cancelled ones aren\'t counted.',
-        'Waiting for customer clarification: on hold with "Waiting for customer clarification" ticked when it was put on hold.',
+        'Pending: at the end of the day, the RFQs they\'d been given and not yet finalized — those on hold are left out and counted on their own, and cancelled ones aren\'t counted.',
+        'Waiting for customer clarification: the RFQs they\'d been given and not yet finalized that were on hold at the end of the day.',
         'Each working day of each person is listed (not a full-day leave HR Executive approved), and any other day they finalized something on.',
     ]])
 @endsection

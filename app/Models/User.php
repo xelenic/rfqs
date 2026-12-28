@@ -20,6 +20,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection as SupportCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Permission\Contracts\Role as RoleContract;
@@ -1017,14 +1018,23 @@ class User extends Authenticatable
 
     /**
      * Adds pending_rfqs_count/completed_rfqs_count to each user — their own
-     * Sourcing workload, split by whether they've completed their part yet.
+     * Sourcing workload: what they haven't finalized yet, and what they've
+     * completed their part of (so one with Data Entry, or back with them to
+     * finalize, is in both).
      * Used by the Assign Sourcing modal so whoever's assigning can see who's
-     * already stretched thin. See Rfq::completeSourcingPartFor().
+     * already stretched thin. See Rfq::completeSourcingPartFor(). Pending
+     * leaves out what's on hold or cancelled, the whole RFQ or just their
+     * part, and counts an RFQ once however many of its parts are theirs —
+     * the Sourcing Summary's No of Pending RFQ (PerformanceReports::
+     * sourcingDaily()) as it is now, since 2026-12-28, at the user's request.
      */
     public function scopeWithSourcingWorkloadCounts(Builder $query): void
     {
         $query->withCount([
-            'assignedRfqs as pending_rfqs_count' => fn (Builder $q) => $q->whereNull('rfq_user.completed_at'),
+            'assignedRfqs as pending_rfqs_count' => fn (Builder $q) => $q->select(DB::raw('count(distinct rfqs.id)'))
+                ->whereNull('rfq_user.finalized_at')
+                ->where('rfqs.status', 'Pending')
+                ->tap(RfqAssignment::whereActive(...)),
             'assignedRfqs as completed_rfqs_count' => fn (Builder $q) => $q->whereNotNull('rfq_user.completed_at'),
         ]);
     }

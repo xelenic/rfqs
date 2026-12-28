@@ -160,10 +160,10 @@
         @if ($isFinalized)
             <li>The RFQs {{ $person === null ? 'Sourcing' : 'they' }} finalized (Sourcing's Finalize) in these dates, with when.</li>
         @elseif ($list === 'pending')
-            <li>The RFQs {{ $person === null ? 'Sourcing' : 'they' }} had been given and hadn't finalized{{ $isToday ? '' : ' by the end of that day' }}. Those waiting for the customer's clarification are counted on their own, and cancelled ones aren't counted.</li>
+            <li>The RFQs {{ $person === null ? 'Sourcing' : 'they' }} had been given and hadn't finalized{{ $isToday ? '' : ' by the end of that day' }}. Those on hold are counted on their own, and cancelled ones aren't counted.</li>
             <li>Received: when they first started on it, else when it was given to them.</li>
         @else
-            <li>The RFQs {{ $person === null ? 'Sourcing' : 'they' }} had been given, put on hold to wait for the customer's clarification{{ $isToday ? '' : ' at the end of that day' }}.</li>
+            <li>The RFQs {{ $person === null ? 'Sourcing' : 'they' }} had been given and hadn't finalized, on hold{{ $isToday ? '' : ' at the end of that day' }}.</li>
             <li>Received: when they first started on it, else when it was given to them.</li>
         @endif
         <li>An RFQ counts once, with all its items, however many of its parts are here{{ $person === null ? ' and whoever had them' : '' }}.</li>

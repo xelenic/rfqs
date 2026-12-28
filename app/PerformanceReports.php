@@ -36,9 +36,9 @@ use Illuminate\Support\Facades\DB;
  *   which is when their quotation is complete. Data Entry's completion is
  *   their Send to Finalize (data_entry_completed_at, data_entry_completed_by).
  * - Pending is a part its member had received, and hadn't finalized, at the
- *   end of the day; one waiting for the customer's clarification — its hold
- *   said so (Rfq::changeStatus()) — is counted apart, and a cancelled one not
- *   at all. Holds are read back from the thread, so a past day is as it was.
+ *   end of the day; one on hold — whether or not its hold said it's waiting
+ *   for the customer's clarification (Rfq::changeStatus()) — is counted
+ *   apart, as pending for the customer, and a cancelled one not at all. Holds are read back from the thread, so a past day is as it was.
  * - Times are working time (Setting::workingSecondsBetween(), in the person's
  *   own hours), and days are days in Setting::timezone().
  */
@@ -113,8 +113,8 @@ class PerformanceReports
      * Sourcing's daily report: for each of $people on each day from $from to
      * $to that was a working day for them (or they finalized something on),
      * the RFQs they finalized and their items, and — at the end of the day —
-     * the ones still pending with them and their items, and the ones waiting
-     * for the customer's clarification. With each person's figures across the
+     * the ones still pending with them and their items, and the ones on hold
+     * (customer: every hold, since 2026-12-28, at the user's request). With each person's figures across the
      * whole range (pending and waiting as at its last day), and the total.
      * Each figure keeps the parts behind it (parts: finalized, pending,
      * customer — each [rfq_id, part_number, user_id, at], at being when it was
@@ -155,7 +155,7 @@ class PerformanceReports
 
                 match ($this->stateAt($events[$part->rfq_id] ?? [], $part->part_number, $at)) {
                     'cancelled' => null,
-                    'customer' => $open['customer']->push($entry($part, $person->id, $received)),
+                    'customer', 'hold' => $open['customer']->push($entry($part, $person->id, $received)),
                     default => $open['pending']->push($entry($part, $person->id, $received)),
                 };
             }
@@ -261,7 +261,7 @@ class PerformanceReports
      * The RFQs behind one of the Sourcing Summary's figures, for the popup
      * opened by clicking it: $list is finalized (RFQ Finalized Successfully,
      * and its items), pending (No of Pending RFQ, and its items) or customer
-     * (pending for the customer's clarification), for $people from $from to
+     * (on hold, pending for the customer's clarification), for $people from $from to
      * $to, exactly as sourcingDaily() counts them — so the RFQs and their
      * items add up to the figure. One line an RFQ (each once, however many
      * of its parts are in it), earliest first, with those parts: whose,

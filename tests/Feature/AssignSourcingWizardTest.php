@@ -2,7 +2,9 @@
 
 use App\Models\JobCategory;
 use App\Models\Rfq;
+use App\Models\Setting;
 use App\Models\User;
+use App\PerformanceReports;
 use Database\Seeders\JobCategorySeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Str;
@@ -572,6 +574,47 @@ function wizardSourcingPeople(string $html): array
     return json_decode(Str::before(Str::after($html, 'id="assign-sourcing-people">'), '</script>'), true);
 }
 
+it('leaves RFQs and parts on hold or cancelled out of a member\'s pending count, until they\'re resumed', function (string $status) {
+    $ops = userWithRole('HBDs Operations');
+    $riley = userWithRole('Sourcing');
+    $sam = userWithRole('Sourcing');
+    $pending = fn () => collect(wizardSourcingPeople(test()->actingAs($ops)->get(route('admin.rfqs.index', ['status' => 'Pending']))->assertOk()->getContent()))->pluck('pending', 'id');
+
+    splitAmong(Rfq::factory()->create(['status' => 'Pending']), [1 => $riley]);
+    $whole = splitAmong(Rfq::factory()->create(['status' => 'Pending']), [1 => $riley]);
+    $shared = splitAmong(Rfq::factory()->create(['status' => 'Pending']), [1 => $riley, 2 => $sam]);
+    expect($pending()->only([$riley->id, $sam->id])->all())->toEqual([$riley->id => 3, $sam->id => 1]);
+
+    $whole->changeStatus($status, $ops, 'Stopped');
+    $shared->changePartStatus(1, $status, $ops, 'Stopped');
+    expect($pending()->only([$riley->id, $sam->id])->all())->toEqual([$riley->id => 1, $sam->id => 1]);
+
+    $whole->refresh()->changeStatus('Pending', $ops);
+    $shared->refresh()->changePartStatus(1, 'Pending', $ops);
+    expect($pending()->only([$riley->id, $sam->id])->all())->toEqual([$riley->id => 3, $sam->id => 1]);
+})->with([Rfq::ON_HOLD, Rfq::CANCELLED]);
+
+it('counts an RFQ as pending until its member finalizes it, as the Sourcing Summary does', function () {
+    $ops = userWithRole('HBDs Operations');
+    $riley = userWithRole('Sourcing');
+    $rfq = splitAmong(Rfq::factory()->create(['status' => 'Pending']), [1 => $riley]);
+    $expectPending = function (int $count) use ($ops, $riley) {
+        $people = wizardSourcingPeople(test()->actingAs($ops)->get(route('admin.rfqs.index', ['status' => 'Pending']))->assertOk()->getContent());
+        $today = Setting::today();
+
+        expect(collect($people)->firstWhere('id', $riley->id)['pending'])->toBe($count)
+            ->and((new PerformanceReports)->sourcingSummary(User::query()->whereKey($riley->id)->get(), $today, $today)['total']['pending'])->toBe($count);
+    };
+
+    $expectPending(1);
+    $rfq->completeSourcingPart(1);
+    $expectPending(1);
+    $rfq->refresh()->completeDataEntryPart(1, userWithRole('Data Entry'));
+    $expectPending(1);
+    $rfq->refresh()->finalizePart(1);
+    $expectPending(0);
+});
+
 it('lists each Sourcing member in the wizard\'s dropdown — photo, name, pending count and job categories', function () {
     $ops = userWithRole('HBDs Operations');
     $riley = tap(userWithRole('Sourcing'))->update(['name' => 'Riley Chen', 'avatar_path' => 'avatars/riley.jpg']);
@@ -580,6 +623,7 @@ it('lists each Sourcing member in the wizard\'s dropdown — photo, name, pendin
         JobCategory::factory()->create(['name' => 'Fire Safety'])->id,
         JobCategory::factory()->create(['name' => 'Electrical Works'])->id,
     ]);
+    // Both parts are Riley's: one pending RFQ.
     splitAmong(Rfq::factory()->create(), [1 => $riley, 2 => $riley]);
     $rfq = Rfq::factory()->create(['status' => 'Pending']);
 
@@ -590,7 +634,7 @@ it('lists each Sourcing member in the wizard\'s dropdown — photo, name, pendin
         ->getContent();
 
     expect(wizardSourcingPeople($html))->toBe([
-        ['id' => $riley->id, 'name' => 'Riley Chen', 'avatar' => $riley->avatarUrl(), 'initial' => 'R', 'pending' => 2, 'categories' => ['Electrical Works', 'Fire Safety']],
+        ['id' => $riley->id, 'name' => 'Riley Chen', 'avatar' => $riley->avatarUrl(), 'initial' => 'R', 'pending' => 1, 'categories' => ['Electrical Works', 'Fire Safety']],
         ['id' => $sam->id, 'name' => 'Sam Rivera', 'avatar' => null, 'initial' => 'S', 'pending' => 0, 'categories' => []],
     ]);
 

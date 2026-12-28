@@ -63,7 +63,7 @@ Since 2026-10-19, reports for Admin, HR Executive and (since 2026-10-20) Senior 
 - An RFQ counts once per person and once in a total; items are rfqs.number_of_items.
 - Received is the person's first Sourcing stretch on the part (rfq_steps), else rfq_user.created_at.
 - Finalized and quotation completed are rfq_user.finalized_at / finalized_by. Data Entry completed is data_entry_completed_at / by.
-- Pending is received and not yet finalized at the end of the day, excluding cancelled parts and those waiting for customer clarification, which are counted apart.
+- Pending is received and not yet finalized at the end of the day, excluding cancelled parts and those on hold, which are counted apart as pending for customer clarification. Since 2026-12-28, at the user's request, that's every hold, whether or not "Waiting for customer clarification" was ticked. The tick still shows in a part's status (customerNow, waitingOnCustomer()).
 - Hold state on a past day is rebuilt from put_on_hold / cancelled / resumed / reopened comments (meta.part, meta.customer_clarification), never from the current status.
 Change a definition here, not in a view, so all the reports stay consistent.
 

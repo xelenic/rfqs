@@ -499,6 +499,29 @@ it('lists a person\'s RFQs behind each figure, with when and their status now, a
         ->assertSeeInOrder(['RFQ pending for Customer Clarifications', 'RFQ8102', 'On Hold · waiting for customer']);
 });
 
+it('counts every RFQ or part on hold as pending for the customer, not as pending, until it\'s resumed', function () {
+    ['riley' => $riley, 'sam' => $sam, 'ops' => $ops] = summaryDay();
+    $hr = userWithRole('HR Executive');
+    $shared = Rfq::query()->where('rfq_number', 'RFQ8103')->sole();
+    $figures = fn () => test()->actingAs($hr)->get(summaryUrl())->assertOk()->viewData('report');
+
+    // One part held, without saying it's for the customer: only its holder's moves.
+    $shared->changePartStatus(2, Rfq::ON_HOLD, $ops, 'Paused');
+    $rows = $figures()['rows']->keyBy(fn (array $row) => $row['user']->name);
+    expect($rows['Sam Rivera'])->toMatchArray(['pending' => 0, 'pending_items' => 0, 'customer' => 1])
+        ->and($rows['Riley Chen'])->toMatchArray(['pending' => 1, 'pending_items' => 8, 'customer' => 1]);
+    $shared->refresh()->changePartStatus(2, 'Pending', $ops);
+
+    // The whole RFQ held.
+    $shared->refresh()->changeStatus(Rfq::ON_HOLD, $ops, 'Paused');
+    expect($figures()['total'])->toMatchArray(['pending' => 0, 'pending_items' => 0, 'customer' => 2]);
+    expect(summaryRfqs($hr, 'customer', ['user' => $riley->id])->assertOk()->viewData('rfqs')['rows']->pluck('rfq.rfq_number')->all())->toBe(['RFQ8102', 'RFQ8103'])
+        ->and(summaryRfqs($hr, 'pending', ['user' => $sam->id])->assertOk()->viewData('rfqs')['rfqs'])->toBe(0);
+
+    $shared->refresh()->changeStatus('Pending', $ops);
+    expect($figures()['total'])->toMatchArray(['pending' => 1, 'pending_items' => 8, 'customer' => 1]);
+});
+
 it('lists everyone\'s RFQs for the Total, each RFQ once with each part\'s holder', function () {
     summaryDay();
 
