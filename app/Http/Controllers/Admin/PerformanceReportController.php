@@ -174,6 +174,54 @@ class PerformanceReportController extends Controller
     }
 
     /**
+     * The Sourcing Summary's figures that open their RFQs in a popup, as
+     * ?show= takes them: the list each is counted from
+     * (PerformanceReports::sourcingSummaryRfqs()), and whether the figure is
+     * the RFQs or their items.
+     *
+     * @var array<string, array{list: 'finalized'|'pending'|'customer', figure: 'rfqs'|'items'}>
+     */
+    public const SUMMARY_RFQ_FIGURES = [
+        'finalized' => ['list' => 'finalized', 'figure' => 'rfqs'],
+        'finalized_items' => ['list' => 'finalized', 'figure' => 'items'],
+        'pending' => ['list' => 'pending', 'figure' => 'rfqs'],
+        'pending_items' => ['list' => 'pending', 'figure' => 'items'],
+        'customer' => ['list' => 'customer', 'figure' => 'rfqs'],
+    ];
+
+    /**
+     * The RFQs behind one of the Sourcing Summary's figures — the popup
+     * opened by clicking it (public/js/admin.js loads this into
+     * #summaryRfqsModal): ?show= is the figure (SUMMARY_RFQ_FIGURES), over
+     * the sheet's own dates (?from, ?to, the same range as the sheet), for
+     * one person (?user) or, for the Total, everyone picked (?people[]). Each
+     * RFQ with its status now. Anything else is a 404, so the popup never
+     * shows a redirect.
+     */
+    public function sourcingSummaryRfqs(Request $request): View
+    {
+        $this->authorizeReports($request);
+
+        $figure = self::SUMMARY_RFQ_FIGURES[(string) $request->query('show')] ?? null;
+        $everyone = PerformanceReports::people('Sourcing');
+        $person = $request->has('user') ? $everyone->firstWhere('id', (int) $request->query('user')) : null;
+
+        abort_if($figure === null || ($request->has('user') && $person === null), 404);
+
+        [$from, $to] = $this->dayRange($request);
+        $people = $person !== null ? collect([$person]) : $this->chosen($request, $everyone);
+
+        return view('admin.reports.performance._sourcing_summary_rfqs', [
+            'rfqs' => (new PerformanceReports)->sourcingSummaryRfqs($people, $from, $to, $figure['list']),
+            'list' => $figure['list'],
+            'figure' => $figure['figure'],
+            'person' => $person,
+            'from' => $from,
+            'to' => $to,
+        ]);
+    }
+
+    /**
      * Data Entry's daily report.
      */
     public function dataEntryDaily(Request $request): View

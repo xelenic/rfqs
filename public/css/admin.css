@@ -8237,6 +8237,69 @@ tr.is-deactivated > td:not(:last-child) {
   margin: 0;
 }
 
+/* Sourcing Summary, the RFQs behind a figure (_sourcing_summary_rfqs): an
+   RFQ is one tbody, a line a part, its own cells spanning them; the items
+   column stands out when the figure is items. */
+.summary-rfqs-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.75rem;
+}
+
+.summary-rfqs-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--rfq-border);
+  border-radius: var(--rfq-radius);
+  background: var(--rfq-surface);
+}
+
+.summary-rfqs-figure.is-clicked {
+  border-color: var(--rfq-primary);
+  background: var(--rfq-primary-soft);
+}
+
+.summary-rfqs-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-rfqs-label {
+  color: var(--rfq-text-muted);
+}
+
+.summary-rfqs-sum-line {
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-rfqs-table {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-rfqs-table > tbody + tbody {
+  border-top-width: 1px;
+}
+
+.summary-rfqs-table td {
+  vertical-align: middle;
+}
+
+.summary-rfqs-table .summary-rfqs-focus {
+  background: color-mix(in srgb, var(--rfq-primary) 8%, transparent);
+}
+
+.summary-rfqs-subject {
+  max-width: 18rem;
+  overflow-wrap: anywhere;
+}
+
 /* A summary card's figure that opens how it's worked out keeps the card's size and weight. */
 .stat-card .stat-value-link {
   font-weight: inherit;

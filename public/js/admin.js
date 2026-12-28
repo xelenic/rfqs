@@ -4155,29 +4155,45 @@ window.renderRfqProgressChart = function () {
     document.addEventListener('rfqms:live-updated', init);
 })();
 
-// Idle Time report: how an idle time, or an idle with work waiting, is
-// worked out. Clicking its figure (or, inside the popup, a day, Back, or the
-// link between the two) loads PerformanceReportController::
-// gmOperationsIdleBreakdown() into #idleBreakdownModal, titled by what it
-// loaded (data-breakdown-title). Only the latest click's answer is shown, so
-// a slow one can't replace a later one.
+// Report popups filled from the server. Clicking a trigger (its attribute is
+// the URL to load) opens its modal, titled by the trigger's
+// <attribute>-title, then by what it loaded (data-breakdown-title), into the
+// element marked <attribute>-body:
+// - Idle Time report: how an idle time, or an idle with work waiting, is
+//   worked out (PerformanceReportController::gmOperationsIdleBreakdown(),
+//   #idleBreakdownModal) — a day, Back, or the link between the two inside
+//   it loads in place;
+// - Sourcing Summary: the RFQs behind a figure
+//   (PerformanceReportController::sourcingSummaryRfqs(), #summaryRfqsModal).
+// Only the latest click's answer is shown, so a slow one can't replace a
+// later one.
 (function () {
+    var popups = [
+        { attribute: 'data-idle-breakdown', modal: 'idleBreakdownModal', failed: 'Couldn\'t load how it\'s worked out. Close this and try again.' },
+        { attribute: 'data-summary-rfqs', modal: 'summaryRfqsModal', failed: 'Couldn\'t load the RFQs. Close this and try again.' },
+    ];
     var latest = 0;
 
     document.addEventListener('click', function (event) {
-        var trigger = event.target.closest('[data-idle-breakdown]');
-        var modalEl = document.getElementById('idleBreakdownModal');
+        var popup = null;
+        var trigger = null;
+        for (var i = 0; i < popups.length && !trigger; i++) {
+            trigger = event.target.closest('[' + popups[i].attribute + ']');
+            popup = popups[i];
+        }
+        var modalEl = popup && document.getElementById(popup.modal);
         if (!trigger || !modalEl || !window.bootstrap) return;
 
         event.preventDefault();
-        var body = modalEl.querySelector('[data-idle-breakdown-body]');
-        var heading = modalEl.querySelector('[data-idle-breakdown-heading]');
+        var body = modalEl.querySelector('[' + popup.attribute + '-body]');
+        var heading = modalEl.querySelector('[' + popup.attribute + '-heading]');
+        var title = trigger.getAttribute(popup.attribute + '-title');
         var request = ++latest;
-        if (heading && trigger.dataset.idleBreakdownTitle) heading.textContent = trigger.dataset.idleBreakdownTitle;
+        if (heading && title) heading.textContent = title;
         body.innerHTML = '<div class="text-center text-muted-soft py-5"><span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading…</div>';
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
 
-        fetch(trigger.dataset.idleBreakdown, {
+        fetch(trigger.getAttribute(popup.attribute), {
             credentials: 'same-origin',
             headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html' },
         })
@@ -4195,7 +4211,7 @@ window.renderRfqProgressChart = function () {
             })
             .catch(function () {
                 if (request !== latest) return;
-                body.innerHTML = '<div class="text-center text-danger py-5"><i class="bi bi-exclamation-circle"></i> Couldn\'t load how it\'s worked out. Close this and try again.</div>';
+                body.innerHTML = '<div class="text-center text-danger py-5"><i class="bi bi-exclamation-circle"></i> ' + popup.failed + '</div>';
             });
     });
 })();

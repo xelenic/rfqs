@@ -90,7 +90,7 @@ function reportDataAs(User $user, string $report, array $query = []): mixed
  */
 function figuresOf(array $row): array
 {
-    return collect($row)->except(['user', 'ids', 'durations'])->all();
+    return collect($row)->except(['user', 'ids', 'parts', 'durations'])->all();
 }
 
 // ---- Sourcing: daily -----------------------------------------------------------

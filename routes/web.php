@@ -86,6 +86,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::get('reports/sourcing-daily', [PerformanceReportController::class, 'sourcingDaily'])->name('reports.sourcing-daily');
     Route::get('reports/sourcing-summary', [PerformanceReportController::class, 'sourcingSummaryDays'])->name('reports.sourcing-summary');
     Route::get('reports/sourcing-summary/sheet', [PerformanceReportController::class, 'sourcingSummary'])->name('reports.sourcing-summary.sheet');
+    Route::get('reports/sourcing-summary/sheet/rfqs', [PerformanceReportController::class, 'sourcingSummaryRfqs'])->name('reports.sourcing-summary.rfqs');
     Route::put('reports/sourcing-summary/sheet', [SourcingDayFigureController::class, 'updateForDay'])->name('reports.sourcing-summary.update');
     Route::delete('reports/sourcing-summary/{day}', [SourcingDayFigureController::class, 'destroyDay'])->where('day', '\d{4}-\d{2}-\d{2}')->name('reports.sourcing-summary.destroy');
     Route::get('sourcing-calls', [SourcingDayFigureController::class, 'index'])->name('sourcing-calls.index');

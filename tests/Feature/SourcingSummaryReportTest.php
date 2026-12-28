@@ -9,6 +9,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Role;
 
 uses(LazilyRefreshDatabase::class);
@@ -446,4 +447,109 @@ it('links from the dashboard card to all their days, without leaving the card be
     test()->actingAs($riley)->get(route('admin.dashboard'))->assertOk()
         ->assertSee('id="supplier-calls"', false)
         ->assertSee('href="'.route('admin.sourcing-calls.index').'" class="small fw-semibold"', false);
+});
+
+/**
+ * The popup listing the RFQs behind one of the sheet's figures ($show), on
+ * 5 October, for whoever $query says.
+ *
+ * @param  array<string, mixed>  $query
+ */
+function summaryRfqs(User $viewer, string $show, array $query = []): TestResponse
+{
+    return test()->actingAs($viewer)->get(route('admin.reports.sourcing-summary.rfqs', ['show' => $show, 'from' => '2026-10-05', 'to' => '2026-10-05'] + $query));
+}
+
+it('makes each RFQ figure on the sheet open the RFQs behind it — a 0 has none to open', function () {
+    ['riley' => $riley, 'sam' => $sam] = summaryDay();
+
+    $html = test()->actingAs(userWithRole('HR Executive'))->get(summaryUrl())->assertOk()->getContent();
+    $rowOf = fn (string $name) => Str::betweenFirst(Str::after($html, 'data-sourcing-summary'), '<td class="fw-semibold text-nowrap">'.$name.'</td>', '</tr>');
+    $opens = fn (string $show, ?User $user) => 'data-summary-rfqs="'.e(route('admin.reports.sourcing-summary.rfqs', ['show' => $show, 'from' => '2026-10-05', 'to' => '2026-10-05'] + ($user ? ['user' => $user->id] : ['people' => []]))).'"';
+
+    foreach (['finalized', 'finalized_items', 'pending', 'pending_items', 'customer'] as $show) {
+        expect($rowOf('Riley Chen'))->toContain($opens($show, $riley))
+            ->and($html)->toContain($opens($show, null));
+    }
+
+    // Sam finalized nothing and has nothing waiting for the customer.
+    expect($rowOf('Sam Rivera'))->toContain($opens('pending', $sam))->toContain($opens('pending_items', $sam))
+        ->not->toContain($opens('finalized', $sam))->not->toContain($opens('finalized_items', $sam))->not->toContain($opens('customer', $sam))
+        ->and($html)->toContain('id="summaryRfqsModal"');
+});
+
+it('lists a person\'s RFQs behind each figure, with when and their status now, adding up to the figure', function () {
+    ['riley' => $riley] = summaryDay();
+    $hr = userWithRole('HR Executive');
+
+    $finalized = summaryRfqs($hr, 'finalized', ['user' => $riley->id])->assertOk();
+    expect($finalized->viewData('rfqs'))->toMatchArray(['rfqs' => 1, 'items' => 10])
+        ->and($finalized->viewData('rfqs')['rows']->pluck('rfq.rfq_number')->all())->toBe(['RFQ8101']);
+    $finalized->assertSeeInOrder(['RFQ Finalized Successfully', 'Riley Chen', 'Finalized on 05-10-2026', 'RFQ8101', 'Oct 05, 2026 4:00 PM', 'In Senior Operations review']);
+
+    // The items figure: the same RFQs, their items added up.
+    summaryRfqs($hr, 'finalized_items', ['user' => $riley->id])->assertOk()
+        ->assertSeeInOrder(['data-breakdown-title="Total items in Finalized RFQ"', 'Riley Chen', '<div class="summary-rfqs-figure ">', '1', '<div class="summary-rfqs-figure is-clicked">', '10', 'RFQ8101'], false);
+
+    $pending = summaryRfqs($hr, 'pending', ['user' => $riley->id])->assertOk();
+    expect($pending->viewData('rfqs'))->toMatchArray(['rfqs' => 1, 'items' => 8]);
+    $pending->assertSeeInOrder(['No of Pending RFQ', 'Still with Riley Chen now', 'Part', 'Received', 'RFQ8103', 'P1 of P2', 'Oct 05, 2026 4:00 PM', 'In progress']);
+
+    summaryRfqs($hr, 'customer', ['user' => $riley->id])->assertOk()
+        ->assertSeeInOrder(['RFQ pending for Customer Clarifications', 'RFQ8102', 'On Hold · waiting for customer']);
+});
+
+it('lists everyone\'s RFQs for the Total, each RFQ once with each part\'s holder', function () {
+    summaryDay();
+
+    $pending = summaryRfqs(userWithRole('HR Executive'), 'pending')->assertOk();
+    $rows = $pending->viewData('rfqs')['rows'];
+
+    expect($pending->viewData('rfqs'))->toMatchArray(['rfqs' => 1, 'items' => 8])
+        ->and($rows->sole()['parts']->map(fn (array $part) => [$part['part'], $part['person']->name])->all())->toBe([[1, 'Riley Chen'], [2, 'Sam Rivera']]);
+    $pending->assertSeeInOrder(['Everyone picked', 'Sourcing', 'RFQ8103', 'Riley Chen', 'P1 of P2', 'Sam Rivera', 'P2 of P2']);
+});
+
+it('lists RFQs adding up to each figure on the sheet, over a range too', function () {
+    ['riley' => $riley] = summaryDay();
+    $hr = userWithRole('HR Executive');
+    test()->travelTo(CarbonImmutable::parse('2026-10-07 11:00', Setting::DEFAULT_TIMEZONE));
+    Rfq::query()->where('rfq_number', 'RFQ8103')->sole()->completeSourcingPart(1);
+
+    foreach ([['2026-10-05', '2026-10-05'], ['2026-10-01', '2026-10-07']] as [$from, $to]) {
+        $report = test()->actingAs($hr)->get(summaryUrl(['from' => $from, 'to' => $to]))->assertOk()->viewData('report');
+        $popup = fn (string $show, array $query) => test()->actingAs($hr)->get(route('admin.reports.sourcing-summary.rfqs', ['show' => $show, 'from' => $from, 'to' => $to] + $query))->assertOk()->viewData('rfqs');
+
+        foreach ([...$report['rows']->map(fn (array $row) => [$row, ['user' => $row['user']->id]]), [$report['total'], []]] as [$figures, $query]) {
+            expect($popup('finalized', $query))->toMatchArray(['rfqs' => $figures['finalized'], 'items' => $figures['finalized_items']])
+                ->and($popup('pending', $query))->toMatchArray(['rfqs' => $figures['pending'], 'items' => $figures['pending_items']])
+                ->and($popup('customer', $query)['rfqs'])->toBe($figures['customer']);
+        }
+    }
+
+    // Riley's part went to Data Entry on the 7th: still pending with them, now with Data Entry.
+    summaryRfqs($hr, 'pending', ['user' => $riley->id, 'to' => '2026-10-07'])->assertOk()->assertSee('With Data Entry');
+});
+
+it('opens the RFQs only for those who see the reports, and only for a figure and someone in Sourcing', function () {
+    ['riley' => $riley, 'ops' => $ops] = summaryDay();
+
+    summaryRfqs($riley, 'finalized', ['user' => $riley->id])->assertForbidden();
+    summaryRfqs($ops, 'finalized', ['user' => $riley->id])->assertOk();
+
+    summaryRfqs($ops, 'received', ['user' => $riley->id])->assertNotFound();
+    summaryRfqs($ops, 'finalized', ['user' => $ops->id])->assertNotFound();
+    summaryRfqs($ops, 'finalized', ['user' => 999999])->assertNotFound();
+});
+
+it('links each RFQ to its page only for those who can open RFQs', function () {
+    ['riley' => $riley] = summaryDay();
+    $link = 'href="'.e(Rfq::query()->where('rfq_number', 'RFQ8101')->sole()->detailsUrl(1)).'"';
+
+    $hr = userWithRole('HR Executive');
+    summaryRfqs($hr, 'finalized', ['user' => $riley->id])->assertSee($link, false);
+
+    // userWithRole() gives the role rfqs.view, so it's taken away after.
+    Role::findByName('HR Executive')->revokePermissionTo('rfqs.view');
+    summaryRfqs($hr->fresh(), 'finalized', ['user' => $riley->id])->assertOk()->assertDontSee($link, false)->assertSee('RFQ8101');
 });

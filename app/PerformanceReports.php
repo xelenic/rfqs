@@ -116,6 +116,10 @@ class PerformanceReports
      * the ones still pending with them and their items, and the ones waiting
      * for the customer's clarification. With each person's figures across the
      * whole range (pending and waiting as at its last day), and the total.
+     * Each figure keeps the parts behind it (parts: finalized, pending,
+     * customer — each [rfq_id, part_number, user_id, at], at being when it was
+     * finalized, or when the person received it), for the Sourcing Summary's
+     * RFQ lists (sourcingSummaryRfqs()).
      *
      * @param  Collection<int, User>  $people
      * @return array{rows: Collection<int, array<string, mixed>>, people: Collection<int, array<string, mixed>>, total: array<string, mixed>, asOf: string}
@@ -130,13 +134,16 @@ class PerformanceReports
         $days = self::daysBetween($from, $to);
         $asOf = end($days) ?: $to;
 
+        $entry = fn (object $part, int $personId, CarbonInterface $at) => ['rfq_id' => (int) $part->rfq_id, 'part_number' => $part->part_number, 'user_id' => $personId, 'at' => $at];
+
         $finalizedBy = fn (User $person, CarbonInterface $start, CarbonInterface $end) => $parts
             ->filter(fn (object $part) => $part->finalized_at !== null
                 && (int) ($part->finalized_by ?? $part->user_id) === $person->id
                 && $part->finalized_at->between($start, $end))
-            ->pluck('rfq_id')->unique()->values();
+            ->map(fn (object $part) => $entry($part, $person->id, $part->finalized_at))
+            ->values();
 
-        $openWith = function (User $person, CarbonInterface $at) use ($parts, $receipts, $events): array {
+        $openWith = function (User $person, CarbonInterface $at) use ($parts, $receipts, $events, $entry): array {
             $open = ['pending' => collect(), 'customer' => collect()];
 
             foreach ($parts->where('user_id', $person->id) as $part) {
@@ -148,22 +155,29 @@ class PerformanceReports
 
                 match ($this->stateAt($events[$part->rfq_id] ?? [], $part->part_number, $at)) {
                     'cancelled' => null,
-                    'customer' => $open['customer']->push($part->rfq_id),
-                    default => $open['pending']->push($part->rfq_id),
+                    'customer' => $open['customer']->push($entry($part, $person->id, $received)),
+                    default => $open['pending']->push($entry($part, $person->id, $received)),
                 };
             }
 
-            return ['pending' => $open['pending']->unique()->values(), 'customer' => $open['customer']->unique()->values()];
+            return $open;
         };
 
-        $figures = fn (Collection $finalized, array $open) => [
-            'finalized' => $finalized->count(),
-            'finalized_items' => $this->itemsOf($finalized, $items),
-            'pending' => $open['pending']->count(),
-            'pending_items' => $this->itemsOf($open['pending'], $items),
-            'customer' => $open['customer']->count(),
-            'ids' => ['finalized' => $finalized, 'pending' => $open['pending'], 'customer' => $open['customer']],
-        ];
+        // $finalized and $open's are parts ($entry); an RFQ counts once, however many of its parts are there.
+        $figures = function (Collection $finalized, array $open) use ($items): array {
+            $ids = collect(['finalized' => $finalized, 'pending' => $open['pending'], 'customer' => $open['customer']])
+                ->map(fn (Collection $theParts) => $theParts->pluck('rfq_id')->unique()->values());
+
+            return [
+                'finalized' => $ids['finalized']->count(),
+                'finalized_items' => $this->itemsOf($ids['finalized'], $items),
+                'pending' => $ids['pending']->count(),
+                'pending_items' => $this->itemsOf($ids['pending'], $items),
+                'customer' => $ids['customer']->count(),
+                'ids' => $ids->all(),
+                'parts' => ['finalized' => $finalized, 'pending' => $open['pending'], 'customer' => $open['customer']],
+            ];
+        };
 
         $rows = collect();
         $summaries = collect();
@@ -185,7 +199,7 @@ class PerformanceReports
             $summaries->push(['user' => $person] + $figures($finalizedBy($person, $rangeStart, $rangeEnd), $openWith($person, min($rangeEnd, now()))));
         }
 
-        $union = fn (string $key) => $summaries->flatMap(fn (array $summary) => $summary['ids'][$key])->unique()->values();
+        $union = fn (string $key) => $summaries->flatMap(fn (array $summary) => $summary['parts'][$key])->values();
 
         return [
             'rows' => $rows,
@@ -239,6 +253,57 @@ class PerformanceReports
         return [
             'rows' => $rows,
             'total' => $daily['total'] + ['received' => $daily['total']['finalized']] + collect([...array_keys(SourcingDayFigure::CALL_FIELDS), 'expected_rfqs'])->mapWithKeys(fn (string $field) => [$field => $added($rows, $field)])->all(),
+            'asOf' => $daily['asOf'],
+        ];
+    }
+
+    /**
+     * The RFQs behind one of the Sourcing Summary's figures, for the popup
+     * opened by clicking it: $list is finalized (RFQ Finalized Successfully,
+     * and its items), pending (No of Pending RFQ, and its items) or customer
+     * (pending for the customer's clarification), for $people from $from to
+     * $to, exactly as sourcingDaily() counts them — so the RFQs and their
+     * items add up to the figure. One line an RFQ (each once, however many
+     * of its parts are in it), earliest first, with those parts: whose,
+     * when they finalized or received it, and whether it's waiting for the
+     * customer's clarification now (customerNow).
+     *
+     * @param  Collection<int, User>  $people
+     * @param  'finalized'|'pending'|'customer'  $list
+     * @return array{rows: Collection<int, array{rfq: Rfq, items: int, parts: Collection<int, array{part: int, person: ?User, at: CarbonInterface, customerNow: bool}>}>, rfqs: int, items: int, asOf: string}
+     */
+    public function sourcingSummaryRfqs(Collection $people, string $from, string $to, string $list): array
+    {
+        $daily = $this->sourcingDaily($people, $from, $to);
+        $parts = $daily['people']->flatMap(fn (array $summary) => $summary['parts'][$list]);
+        $rfqIds = $parts->pluck('rfq_id')->unique()->values()->all();
+        $rfqs = Rfq::query()->with('assignees')->whereKey($rfqIds)->get()->keyBy('id');
+        $events = $this->stopEvents($rfqIds);
+        $everyone = $people->keyBy('id');
+        $now = now();
+
+        $rows = $parts->groupBy('rfq_id')
+            ->filter(fn (Collection $theParts, int $rfqId) => $rfqs->has($rfqId))
+            ->map(fn (Collection $theParts, int $rfqId) => [
+                'rfq' => $rfqs->get($rfqId),
+                'items' => (int) $rfqs->get($rfqId)->number_of_items,
+                'parts' => $theParts->sortBy([['part_number', 'asc'], ['user_id', 'asc']])->map(fn (array $part) => [
+                    'part' => $part['part_number'],
+                    'person' => $everyone->get($part['user_id']),
+                    'at' => $part['at'],
+                    'customerNow' => $this->stateAt($events[$rfqId] ?? [], $part['part_number'], $now) === 'customer',
+                ])->values(),
+            ])
+            ->sortBy([
+                fn (array $a, array $b) => $a['parts']->min(fn (array $part) => $part['at']->getTimestamp()) <=> $b['parts']->min(fn (array $part) => $part['at']->getTimestamp()),
+                fn (array $a, array $b) => strnatcmp((string) $a['rfq']->rfq_number, (string) $b['rfq']->rfq_number),
+            ])
+            ->values();
+
+        return [
+            'rows' => $rows,
+            'rfqs' => $rows->count(),
+            'items' => $rows->sum('items'),
             'asOf' => $daily['asOf'],
         ];
     }

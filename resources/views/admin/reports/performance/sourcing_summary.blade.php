@@ -9,6 +9,9 @@
     ones they finalized). The figures
     typed in by hand are yellow, as on the sheet (SourcingDayFigure). On one day,
     Senior Operations and Admin can change them right here ($canEditFigures).
+    Each RFQ figure (finalized, pending and waiting, and their items) opens
+    the RFQs behind it, with their status now, in #summaryRfqsModal
+    (_summary_rfqs_figure, _sourcing_summary_rfqs).
 
     Expects: $report (rows, total, asOf), $everyone, $chosen, $from, $to,
     $clamped, $canEditFigures.
@@ -83,11 +86,9 @@
                     @forelse ($report['rows'] as $row)
                         <tr>
                             <td class="fw-semibold text-nowrap">{{ $row['user']->name }}</td>
-                            <td class="text-end">{{ number_format($row['finalized']) }}</td>
-                            <td class="text-end">{{ number_format($row['finalized_items']) }}</td>
-                            <td class="text-end">{{ number_format($row['pending']) }}</td>
-                            <td class="text-end">{{ number_format($row['pending_items']) }}</td>
-                            <td class="text-end">{{ number_format($row['customer']) }}</td>
+                            @foreach (['finalized', 'finalized_items', 'pending', 'pending_items', 'customer'] as $rfqFigure)
+                                <td class="text-end">@include('admin.reports.performance._summary_rfqs_figure', ['value' => $row[$rfqFigure], 'show' => $rfqFigure, 'user' => $row['user']])</td>
+                            @endforeach
                             @foreach (\App\Models\SourcingDayFigure::CALL_FIELDS as $callField => $callLabel)
                                 <td class="text-end report-typed-in">
                                     @if ($canEditFigures)
@@ -111,11 +112,9 @@
                             Total
                             <div class="text-muted-soft small fw-normal">Each RFQ once</div>
                         </th>
-                        <th class="text-end">{{ number_format($report['total']['finalized']) }}</th>
-                        <th class="text-end">{{ number_format($report['total']['finalized_items']) }}</th>
-                        <th class="text-end">{{ number_format($report['total']['pending']) }}</th>
-                        <th class="text-end">{{ number_format($report['total']['pending_items']) }}</th>
-                        <th class="text-end">{{ number_format($report['total']['customer']) }}</th>
+                        @foreach (['finalized', 'finalized_items', 'pending', 'pending_items', 'customer'] as $rfqFigure)
+                            <th class="text-end">@include('admin.reports.performance._summary_rfqs_figure', ['value' => $report['total'][$rfqFigure], 'show' => $rfqFigure, 'user' => null])</th>
+                        @endforeach
                         @foreach (\App\Models\SourcingDayFigure::CALL_FIELDS as $callField => $callLabel)
                             <th class="text-end report-typed-in">{{ $typedIn($report['total'][$callField]) }}</th>
                         @endforeach
@@ -179,6 +178,20 @@
         'Finalized: the RFQs the person finalized (Sourcing\'s Finalize) in these dates.',
         'Pending: at the end of the last day, the RFQs they\'d been given and not yet finalized — those waiting for the customer\'s clarification are left out and counted on their own, and cancelled ones aren\'t counted.',
         'Received: the RFQs Senior Operations received from them — the ones they finalized, so it\'s the same as RFQ Finalized Successfully.',
+        'Click an RFQ figure to see its RFQs: each one\'s customer code, priority, items, when it was finalized or received, and where it is now.',
         'Yellow figures are typed in, not worked out: each Sourcing member enters their supplier calls on their dashboard. Expected RFQs are each person\'s expected RFQ count, assigned by an Admin on their user page, on each of their working days (not a day HR Executive approved as a full-day leave); for someone without one, it\'s typed in here for the day. A dash means nothing has been entered.',
     ]])
+
+    {{-- The RFQs behind a figure: filled by public/js/admin.js from sourcingSummaryRfqs(). --}}
+    <div class="modal fade" id="summaryRfqsModal" tabindex="-1" aria-labelledby="summaryRfqsTitle" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="summaryRfqsTitle"><i class="bi bi-list-check"></i> <span data-summary-rfqs-heading>RFQs</span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" data-summary-rfqs-body></div>
+            </div>
+        </div>
+    </div>
 @endsection
