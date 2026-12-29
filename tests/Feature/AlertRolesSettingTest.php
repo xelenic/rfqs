@@ -7,6 +7,7 @@ use App\Notifications\DataEntryIdle;
 use App\Notifications\DataEntryPaused;
 use App\Notifications\GmAssistantIdle;
 use App\Notifications\LineItemsDiscrepancy;
+use App\Notifications\RfqRequestSubmitted;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Spatie\Permission\Models\Role;
 
@@ -32,6 +33,7 @@ it('sends each alert to the roles it always went to, until an Admin changes it',
         DataEntryPaused::ALERT => ['hbds-operations', 'operation-assistant-trainee', 'general-manager'],
         DataEntryIdle::ALERT => ['hbds-operations', 'operation-assistant-trainee', 'admin'],
         GmAssistantIdle::ALERT => ['hbds-operations', 'operation-assistant-trainee', 'admin'],
+        RfqRequestSubmitted::ALERT => ['hbds-operations', 'operation-assistant-trainee'],
     ]);
 });
 
@@ -42,6 +44,7 @@ it('shows an Admin a switch for each role and alert, on where it goes now', func
         ->assertSee('Data Entry paused')
         ->assertSee('Data Entry idle')
         ->assertSee('GM Assistant idle')
+        ->assertSee('Sourcing asked for more RFQs')
         ->getContent();
 
     $generalManager = alertRoleId('General Manager');
@@ -68,6 +71,7 @@ it('saves which roles get each alert, by slug — none ticked is none', function
         DataEntryPaused::ALERT => ['admin', 'hbds-operations'],
         DataEntryIdle::ALERT => ['admin'],
         GmAssistantIdle::ALERT => [],
+        RfqRequestSubmitted::ALERT => [],
     ]);
 });
 

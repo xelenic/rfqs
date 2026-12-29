@@ -6,6 +6,7 @@ use App\Notifications\DataEntryIdle;
 use App\Notifications\DataEntryPaused;
 use App\Notifications\GmAssistantIdle;
 use App\Notifications\LineItemsDiscrepancy;
+use App\Notifications\RfqRequestSubmitted;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
@@ -324,6 +325,11 @@ class Setting extends Model
             'notification' => GmAssistantIdle::class,
             'label' => 'GM Assistant idle',
             'hint' => 'Someone in GM Assistant hasn\'t started anything for a while, with parts waiting (Idle Alert).',
+        ],
+        RfqRequestSubmitted::ALERT => [
+            'notification' => RfqRequestSubmitted::class,
+            'label' => 'Sourcing asked for more RFQs',
+            'hint' => 'Someone in Sourcing asked for more RFQs. Only people who can answer requests get it.',
         ],
     ];
 

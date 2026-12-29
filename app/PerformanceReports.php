@@ -542,6 +542,112 @@ class PerformanceReports
     }
 
     /**
+     * A Sourcing member's daily report — since 2026-12-29, at the user's
+     * request, on their Daily RFQ Report page: for each day from $from to
+     * $to (no later than today) that was a working day for them, or had
+     * something in it, the RFQs that
+     *
+     * - received: reached them — a part's first Sourcing stretch with them,
+     *   else when it was given to them (receipts());
+     * - completed: they finalized (rfq_user.finalized_at / finalized_by);
+     * - overdue: went over Sourcing's target with them, on the day their
+     *   Sourcing work on it last finished, or today while it's still with
+     *   them (overdueParts());
+     * - rejected: a reviewer rejected back to them (rfq_returns to
+     *   'sourcing' that weren't a Return for changes).
+     *
+     * These are the Sourcing KPI's C, D, J and I (sourcingKpi()), so a
+     * month's days add up to its row there. A day counts an RFQ once in each
+     * figure, and the total counts it once across the days. Each figure
+     * keeps its RFQ ids.
+     *
+     * @return array{days: Collection<int, array{date: string, received: int, completed: int, overdue: int, rejected: int, ids: array<string, Collection<int, int>>}>, total: array{received: int, completed: int, overdue: int, rejected: int, ids: array<string, Collection<int, int>>}}
+     */
+    public function sourcingDayReport(User $person, string $from, string $to): array
+    {
+        $days = self::daysBetween($from, $to);
+        [$start] = $this->dayBounds($from);
+        [, $end] = $this->dayBounds(end($days) ?: $to);
+        $zone = Setting::timezone();
+        $appZone = config('app.timezone');
+        $parts = $this->ownSourcingParts($person);
+
+        $events = collect([
+            'received' => $this->receivedEvents($person, $parts),
+            'completed' => $parts
+                ->filter(fn (object $part) => $part->finalized_at !== null && (int) ($part->finalized_by ?? $part->user_id) === $person->id)
+                ->map(fn (object $part) => ['rfq_id' => (int) $part->rfq_id, 'at' => $part->finalized_at]),
+            'overdue' => $this->overdueParts([$person->id], $start, $end)
+                ->map(fn (array $part) => ['rfq_id' => $part['rfq_id'], 'at' => $part['at']]),
+            'rejected' => DB::table('rfq_returns')
+                ->where('user_id', $person->id)
+                ->where('target_stage', 'sourcing')
+                ->where('is_return', false)
+                ->whereBetween('created_at', [$start->setTimezone($appZone), $end->setTimezone($appZone)])
+                ->get(['rfq_id', 'created_at'])
+                ->map(fn (object $return) => ['rfq_id' => (int) $return->rfq_id, 'at' => CarbonImmutable::parse($return->created_at, $appZone)]),
+        ])->map(fn (Collection $theirs) => $theirs
+            ->filter(fn (array $event) => $event['at']->between($start, $end))
+            ->map(fn (array $event) => $event + ['day' => CarbonImmutable::instance($event['at'])->setTimezone($zone)->toDateString()])
+            ->values());
+
+        $figures = function (Collection $byFigure): array {
+            $ids = $byFigure->map(fn (Collection $theirs) => $theirs->pluck('rfq_id')->unique()->values());
+
+            return $ids->map->count()->all() + ['ids' => $ids->all()];
+        };
+
+        $rows = collect($days)
+            ->map(fn (string $day) => ['date' => $day] + $figures($events->map(fn (Collection $theirs) => $theirs->where('day', $day))))
+            ->filter(fn (array $row) => $row['received'] + $row['completed'] + $row['overdue'] + $row['rejected'] > 0 || $this->isWorkingDay($row['date'], $person))
+            ->values();
+
+        return ['days' => $rows, 'total' => $figures($events)];
+    }
+
+    /**
+     * How many RFQs reached $person in Sourcing from $from to $to ("Y-m-d",
+     * days in the working hours' time zone) — sourcingDayReport()'s received,
+     * without the rest of it. Each RFQ once.
+     */
+    public function receivedRfqCount(User $person, string $from, string $to): int
+    {
+        [$start] = $this->dayBounds($from);
+        [, $end] = $this->dayBounds($to);
+
+        return $this->receivedEvents($person, $this->ownSourcingParts($person))
+            ->filter(fn (array $event) => $event['at']->between($start, $end))
+            ->pluck('rfq_id')
+            ->unique()
+            ->count();
+    }
+
+    /**
+     * $person's Sourcing parts: the ones they hold, and the ones they
+     * finalized.
+     *
+     * @return Collection<int, object>
+     */
+    private function ownSourcingParts(User $person): Collection
+    {
+        return $this->parts(fn ($query) => $query->where(fn ($q) => $q->where('rfq_user.user_id', $person->id)->orWhere('rfq_user.finalized_by', $person->id)));
+    }
+
+    /**
+     * When each of $person's parts reached them (receipts()).
+     *
+     * @param  Collection<int, object>  $parts
+     * @return Collection<int, array{rfq_id: int, at: CarbonImmutable}>
+     */
+    private function receivedEvents(User $person, Collection $parts): Collection
+    {
+        return $this->receipts([$person->id], $parts)
+            ->filter(fn (array $receipt) => $receipt['user_id'] === $person->id)
+            ->map(fn (array $receipt) => ['rfq_id' => $receipt['rfq_id'], 'at' => $receipt['at']])
+            ->values();
+    }
+
+    /**
      * The Marketing report: for each of $people — Business Development —
      * the RFQs they created from $from to $to ("Y-m-d", days in
      * Setting::timezone()), and how those RFQs stand now: completed (closed,
@@ -1079,20 +1185,37 @@ class PerformanceReports
 
     /**
      * How many RFQs each of $ids let go over Sourcing's target in the month
-     * from $start to $end (sourcingKpi(), Col J): a part of theirs whose
-     * Sourcing time (every round they had it, Rfq::sourcingTimeOf()) is more
-     * than its target (Rfq::sourcingTargetSeconds()), counted in the month
-     * their Sourcing work on it last finished — or, while it's still with
-     * them, in the month we're in. A part put on hold or cancelled, and not
-     * picked up again, isn't counted. Keyed by person; an RFQ once each.
+     * from $start to $end (sourcingKpi(), Col J) — overdueParts(), an RFQ
+     * once each. Keyed by person.
      *
      * @param  array<int, int>  $ids
      * @return array<int, int>
      */
     private function overdueRfqs(array $ids, CarbonImmutable $start, CarbonImmutable $end): array
     {
+        return $this->overdueParts($ids, $start, $end)
+            ->groupBy('user_id')
+            ->map(fn (Collection $theirs) => $theirs->pluck('rfq_id')->unique()->count())
+            ->all();
+    }
+
+    /**
+     * The parts of $ids' that went over Sourcing's target in the period
+     * from $start to $end: a part whose Sourcing time (every round they had
+     * it, Rfq::sourcingTimeOf()) is more than its target
+     * (Rfq::sourcingTargetSeconds()), counted when their Sourcing work on it
+     * last finished — or, while it's still with them, now, if now is in the
+     * period. A part put on hold or cancelled, and not picked up again,
+     * isn't counted. The Sourcing KPI's Col J (overdueRfqs()) and the
+     * Sourcing member's daily report (sourcingDayReport()) both count this.
+     *
+     * @param  array<int, int>  $ids
+     * @return Collection<int, array{rfq_id: int, user_id: int, at: CarbonInterface}>
+     */
+    private function overdueParts(array $ids, CarbonImmutable $start, CarbonImmutable $end): Collection
+    {
         $now = CarbonImmutable::now();
-        $isThisMonth = $now->between($start, $end);
+        $isNowWithin = $now->between($start, $end);
 
         $parts = RfqStep::query()
             ->where('step', 'sourcing')
@@ -1101,16 +1224,16 @@ class PerformanceReports
             ->orderBy('started_at')
             ->get()
             ->groupBy(fn (RfqStep $stretch) => "{$stretch->rfq_id}|{$stretch->part_number}|{$stretch->assignee_id}")
-            ->filter(function (Collection $stretches) use ($isThisMonth, $start, $end): bool {
+            ->filter(function (Collection $stretches) use ($isNowWithin, $start, $end): bool {
                 $last = $stretches->last();
 
                 return $last->ended_at === null
-                    ? $isThisMonth
+                    ? $isNowWithin
                     : $last->ended_by_role && $last->ended_at->between($start, $end);
             });
 
         if ($parts->isEmpty()) {
-            return [];
+            return collect();
         }
 
         $book = Attendance::book($parts->flatten()->pluck('worked_by')->unique()->values());
@@ -1118,9 +1241,12 @@ class PerformanceReports
         return $parts
             ->filter(fn (Collection $stretches) => $stretches->first()->rfq !== null
                 && $stretches->sum(fn (RfqStep $stretch) => $stretch->secondsExcludingAbsence($book, $now)) > $stretches->first()->rfq->sourcingTargetSeconds())
-            ->groupBy(fn (Collection $stretches) => (int) $stretches->first()->assignee_id, preserveKeys: false)
-            ->map(fn (Collection $theirs) => $theirs->map(fn (Collection $stretches) => $stretches->first()->rfq_id)->unique()->count())
-            ->all();
+            ->map(fn (Collection $stretches) => [
+                'rfq_id' => (int) $stretches->first()->rfq_id,
+                'user_id' => (int) $stretches->first()->assignee_id,
+                'at' => $stretches->last()->ended_at ?? $now,
+            ])
+            ->values();
     }
 
     /**

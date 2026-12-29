@@ -8,7 +8,13 @@
     Their supplier calls for a day are entered here, for the Sourcing Summary
     report (SourcingDayFigureController::updateOwnCalls()).
 
-    Expects: $overview, $notifications, $callsDay ("Y-m-d"), $callsFigure.
+    How many RFQs have come in through the system, and reached them, with the
+    way to ask HBDs Operations for more and their latest request's answer
+    (RfqRequestController).
+
+    Expects: $overview, $notifications, $callsDay ("Y-m-d"), $callsFigure,
+    $received (Rfq::receivedFigures()), $yourReceived (today, month),
+    $latestRequest (RfqRequest|null).
 --}}
 @extends('layouts.app')
 
@@ -69,6 +75,51 @@
                 </a>
             </div>
         @endforeach
+    </div>
+
+    <div class="card mb-4" data-rfqs-received>
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <span><i class="bi bi-inboxes"></i> RFQs received through the system</span>
+            @if (auth()->user()->canAskForRfqs())
+                @if ($latestRequest?->isWaiting())
+                    <a href="{{ route('admin.rfq-requests.index') }}#ask" class="small fw-semibold">Your request <i class="bi bi-arrow-right"></i></a>
+                @else
+                    <a href="{{ route('admin.rfq-requests.index') }}#ask" class="btn btn-sm btn-outline-primary" data-ask-more><i class="bi bi-plus-circle"></i> Ask for more RFQs</a>
+                @endif
+            @endif
+        </div>
+        <div class="card-body">
+            @include('admin.dashboard._received_tiles', ['figures' => $received])
+            <p class="small text-muted-soft mt-3 mb-0" data-your-received>
+                Assigned to you: <strong>{{ trans_choice('1 RFQ|:count RFQs', $yourReceived['today'], ['count' => $yourReceived['today']]) }}</strong> today ·
+                <strong>{{ trans_choice('1 RFQ|:count RFQs', $yourReceived['month'], ['count' => $yourReceived['month']]) }}</strong> this month.
+            </p>
+            @if ($latestRequest)
+                @php
+                    $askedFor = trans_choice('1 more RFQ|:count more RFQs', $latestRequest->rfq_count, ['count' => $latestRequest->rfq_count]);
+                    $requestTone = match ($latestRequest->status) {
+                        \App\Models\RfqRequest::APPROVED => 'success',
+                        \App\Models\RfqRequest::DECLINED => 'danger',
+                        default => 'secondary',
+                    };
+                @endphp
+                <div class="alert alert-{{ $requestTone }} small mt-3 mb-0" data-latest-request="{{ $latestRequest->status }}">
+                    @if ($latestRequest->isWaiting())
+                        <i class="bi bi-hourglass-split"></i> Your request for {{ $askedFor }} is waiting for HBDs Operations. Sent {{ $latestRequest->created_at->toBusinessTimezone()->format('M d, Y g:i A') }}.
+                    @else
+                        <i class="bi {{ $latestRequest->status === \App\Models\RfqRequest::APPROVED ? 'bi-check2-circle' : 'bi-x-circle' }}"></i>
+                        <strong>{{ $latestRequest->respondedBy?->name ?? 'HBDs Operations' }}</strong>
+                        {{ $latestRequest->status === \App\Models\RfqRequest::APPROVED
+                            ? 'approved your request for '.$askedFor.': '.trans_choice('1 RFQ|:count RFQs', (int) $latestRequest->approved_count, ['count' => $latestRequest->approved_count]).' will be assigned to you.'
+                            : 'declined your request for '.$askedFor.'.' }}
+                        @if ($latestRequest->response)
+                            <span class="rfq-request-reason">"{{ $latestRequest->response }}"</span>
+                        @endif
+                        <span class="text-nowrap">· {{ $latestRequest->responded_at?->toBusinessTimezone()->format('M d, Y g:i A') }}</span>
+                    @endif
+                </div>
+            @endif
+        </div>
     </div>
 
     {{-- Their supplier calls for the day: today's, or an earlier day's they pick. --}}

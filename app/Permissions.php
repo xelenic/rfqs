@@ -35,6 +35,8 @@ final class Permissions
             'rfqs.return-to-senior-ops' => ['label' => 'Send Sourcing parts back to Senior Operations', 'hint' => 'Send a part still with Sourcing back to Senior Operations to assign again, for the member.', 'roles' => ['admin']],
             'rfqs.critical-monitor' => ['label' => 'Critical monitor', 'hint' => 'The top bar\'s Critical monitor — what\'s overdue, idle or urgent across the operation.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee']],
             'rfqs.clear-data' => ['label' => 'Clear all RFQ data', 'hint' => 'Settings → Danger Zone: delete every RFQ and everything on them.', 'roles' => ['admin']],
+            'rfq-requests.create' => ['label' => 'Ask for more RFQs', 'hint' => 'Ask HBDs Operations for more RFQs when there aren\'t enough, and see the answer.', 'roles' => ['sourcing']],
+            'rfq-requests.respond' => ['label' => 'Answer requests for more RFQs', 'hint' => 'See Sourcing\'s requests for more RFQs, and approve or decline them.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee']],
         ],
         'Reports' => [
             'reports.time-spent' => ['label' => 'Time Spent report', 'hint' => 'How long each step took, and the deadlines exceeded.', 'roles' => ['admin', 'hbds-operations', 'operation-assistant-trainee', 'hr-executive']],

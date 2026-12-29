@@ -5911,6 +5911,50 @@ class Rfq extends Model
     }
 
     /**
+     * How many parts a Sourcing member ($userId) has to act on: not yet
+     * completed (and not sent back — those are on their Returns), or sent to
+     * finalize by Data Entry. What the badge on their sidebar's My Pending
+     * RFQs link counts, and what a request for more RFQs keeps
+     * (RfqRequest::pending_when_asked).
+     */
+    public static function sourcingPendingCount(int $userId): int
+    {
+        return DB::table('rfq_user')
+            ->join('rfqs', 'rfqs.id', '=', 'rfq_user.rfq_id')
+            ->where('rfqs.status', 'Pending')
+            ->where('rfq_user.user_id', $userId)
+            ->whereNull('rfq_user.status')
+            ->whereNull('rfq_user.completed_at')
+            ->whereNull('rfq_user.returned_at')
+            ->count() + self::awaitingFinalizeCount($userId);
+    }
+
+    /**
+     * The RFQs that have come in through the system — been created — today,
+     * this month (in the working hours' time zone) and altogether, and how
+     * many are waiting for HBDs Operations to assign them to Sourcing
+     * (scopeAwaitingAssignment(), their Unassigned RFQs). Only those
+     * $createdBy created, if given: what that Business Development member
+     * has sent HBDs Operations.
+     *
+     * @return array{today: int, month: int, total: int, waiting: int}
+     */
+    public static function receivedFigures(?int $createdBy = null): array
+    {
+        $today = CarbonImmutable::now(Setting::timezone())->startOfDay();
+        $createdSince = fn (CarbonImmutable $start) => self::query()->ownedBy($createdBy)
+            ->where('rfqs.created_at', '>=', $start->setTimezone(config('app.timezone')))
+            ->count();
+
+        return [
+            'today' => $createdSince($today),
+            'month' => $createdSince($today->startOfMonth()),
+            'total' => self::query()->ownedBy($createdBy)->count(),
+            'waiting' => self::query()->ownedBy($createdBy)->awaitingAssignment()->count(),
+        ];
+    }
+
+    /**
      * How many items sit in each role's queue company-wide — what the
      * badges on Admin's grouped sidebar show. Mirrors what each role's own
      * sidebar badge counts (see layouts/app.blade.php), except Sourcing's,

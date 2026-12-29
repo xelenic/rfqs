@@ -8,12 +8,14 @@ use App\Models\AttendanceSheet;
 use App\Models\Rfq;
 use App\Models\RfqAssignment;
 use App\Models\RfqComment;
+use App\Models\RfqRequest;
 use App\Models\RfqStep;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\SourcingDayFigure;
 use App\Models\User;
 use App\Notifications\DataEntryIdle;
+use App\PerformanceReports;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
@@ -92,6 +94,12 @@ class DashboardController extends Controller
     public const CRITICAL_COUNT_SECONDS = 60;
 
     /**
+     * How many days a Sourcing member's latest request for more RFQs stays
+     * on their dashboard, with its answer.
+     */
+    public const LATEST_REQUEST_DAYS = 7;
+
+    /**
      * Display the admin dashboard.
      */
     public function index(Request $request): View
@@ -128,6 +136,8 @@ class DashboardController extends Controller
                 'rfqActivity' => $this->rfqActivity($request->integer('range', 7), $createdBy),
                 'recentRfqs' => Rfq::query()->ownedBy($createdBy)->with('assignees')->latest()->limit(6)->get(),
                 'notifications' => $this->notifications($request),
+                // The RFQs they've sent HBDs Operations (their RFQ Submission Summary).
+                'submissions' => Rfq::receivedFigures($createdBy),
             ]);
         }
 
@@ -175,11 +185,25 @@ class DashboardController extends Controller
             // picked an earlier one to fill in.
             $callsDay = SourcingDayFigure::dayAsked($request->query('calls_date'));
 
+            $today = Setting::today();
+            $reports = new PerformanceReports;
+
             return view('admin.dashboard.sourcing', [
                 'callsDay' => $callsDay,
                 'callsFigure' => SourcingDayFigure::query()->where('user_id', $user->id)->where('day', $callsDay)->first(),
                 'overview' => $overview,
                 'notifications' => $this->sourcingNotifications($overview),
+                // What's come in through the system, what reached them, and
+                // their latest request for more (RfqRequestController).
+                'received' => Rfq::receivedFigures(),
+                'yourReceived' => [
+                    'today' => $reports->receivedRfqCount($user, $today, $today),
+                    'month' => $reports->receivedRfqCount($user, substr($today, 0, 8).'01', $today),
+                ],
+                'latestRequest' => $user->canAskForRfqs()
+                    ? RfqRequest::query()->where('user_id', $user->id)->where('status', '!=', RfqRequest::WITHDRAWN)
+                        ->where('created_at', '>=', now()->subDays(self::LATEST_REQUEST_DAYS))->with('respondedBy')->latest('id')->first()
+                    : null,
             ]);
         }
 

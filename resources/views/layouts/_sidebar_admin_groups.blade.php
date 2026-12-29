@@ -26,9 +26,12 @@
 @php
     // Besides the queues: the attendance sheets to make (working days still
     // without one), correct (returned by HR Executive) or approve.
+    // And Sourcing's requests for more RFQs waiting for an answer, for those who answer them.
+    $answersRfqRequests = auth()->user()->canAnswerRfqRequests();
     $counts = \App\Models\Rfq::queueCounts() + ['attendance' => count(\App\Models\AttendanceSheet::missingDays())
         + \App\Models\AttendanceSheet::returnedCount()
-        + \App\Models\AttendanceSheet::awaitingApprovalCount()];
+        + \App\Models\AttendanceSheet::awaitingApprovalCount(),
+        'rfq_requests' => $answersRfqRequests ? \App\Models\RfqRequest::waitingCount() : 0];
     $onRfqList = request()->routeIs('admin.rfqs.index');
     $currentRole = $onRfqList ? \App\Models\Rfq::workflowRoleForSlug(request('role')) : null;
     $currentView = in_array(request('view'), \App\Models\Rfq::QUEUE_VIEWS, true) ? request('view') : null;
@@ -53,7 +56,7 @@
             ],
         ],
         [
-            'role' => 'HBDs Operations', 'badge' => ['unassigned', 'ops_review'],
+            'role' => 'HBDs Operations', 'badge' => ['unassigned', 'ops_review', 'rfq_requests'],
             'links' => [
                 ['label' => 'Unassigned RFQs', 'icon' => 'bi-hourglass-split', 'status' => 'Pending', 'view' => null, 'count' => 'unassigned', 'hint' => 'not fully assigned to Sourcing'],
                 ['label' => 'Review', 'icon' => 'bi-clipboard2-check', 'status' => 'Pending', 'view' => 'review', 'count' => 'ops_review', 'hint' => 'awaiting second review'],
@@ -63,6 +66,7 @@
                 ['label' => 'Rejected', 'icon' => 'bi-x-octagon', 'status' => 'Pending', 'view' => 'rejected', 'count' => 'ops_rejected', 'hint' => 'rejected back by a reviewer'],
                 ['label' => 'On Hold', 'icon' => 'bi-pause-circle', 'status' => \App\Models\Rfq::ON_HOLD, 'view' => null, 'count' => 'on_hold', 'hint' => 'on hold'],
                 ['label' => 'Cancelled', 'icon' => 'bi-x-circle', 'status' => \App\Models\Rfq::CANCELLED, 'view' => null, 'count' => 'cancelled', 'hint' => 'cancelled'],
+                ['label' => 'RFQ Requests', 'icon' => 'bi-inbox', 'route' => 'admin.rfq-requests.index', 'activeOn' => 'admin.rfq-requests.*', 'count' => 'rfq_requests', 'hint' => 'from Sourcing, waiting for an answer', 'can' => $answersRfqRequests],
                 ['label' => 'Closed RFQs', 'icon' => 'bi-check2-circle', 'status' => 'Completed', 'view' => null, 'count' => null, 'hint' => ''],
             ],
         ],

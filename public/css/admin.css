@@ -957,6 +957,43 @@ h6, .h6 { font-size: 0.85rem; }
   color: var(--tone);
 }
 
+.tone-secondary {
+  --tone: #64748b;
+  --tone-soft: #f1f5f9;
+}
+
+/* Four tiles in a row (RFQs received through the system; Business
+   Development's RFQ Submission Summary): two a line on a phone. */
+.today-tiles.is-row {
+  height: auto;
+}
+
+@media (min-width: 768px) {
+  .today-tiles.is-row {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+a.today-tile-link {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s ease;
+}
+
+a.today-tile-link:hover,
+a.today-tile-link:focus-visible {
+  border-color: var(--tone);
+}
+
+/* A request for more RFQs, waiting for an answer (RFQ Requests page). */
+.rfq-request-item + .rfq-request-item {
+  border-top: 1px solid var(--rfq-border);
+}
+
+.rfq-request-reason {
+  white-space: pre-line;
+}
+
 /* Business Development's summary: its title, and the period filter beside it. */
 .summary-card-header {
   display: flex;

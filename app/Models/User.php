@@ -559,6 +559,24 @@ class User extends Authenticatable
     }
 
     /**
+     * Whether this person asks HBDs Operations for more RFQs
+     * (Admin\RfqRequestController) — Sourcing's to begin with.
+     */
+    public function canAskForRfqs(): bool
+    {
+        return $this->can('rfq-requests.create');
+    }
+
+    /**
+     * Whether this person sees Sourcing's requests for more RFQs and answers
+     * them — HBDs Operations' (and its trainees') and Admin's to begin with.
+     */
+    public function canAnswerRfqRequests(): bool
+    {
+        return $this->can('rfq-requests.respond');
+    }
+
+    /**
      * Whether the Documentation page is in their sidebar: they manage the
      * documents, or one is given to one of their roles.
      */

@@ -4,7 +4,13 @@
     last 3 days, the week, or their own dates). See
     DashboardController::businessDevelopmentOverview() and summaryPeriod().
 
-    Expects: $period, $overview, $rfqActivity, $recentRfqs, $notifications.
+    Its RFQ Submission Summary is how many RFQs they've sent HBDs
+    Operations — every RFQ they create goes there to be assigned to
+    Sourcing — today, this month and in all, and how many are still waiting
+    to be assigned (Rfq::receivedFigures()).
+
+    Expects: $period, $overview, $rfqActivity, $recentRfqs, $notifications,
+    $submissions.
 --}}
 @extends('layouts.app')
 
@@ -53,6 +59,16 @@
                 </a>
             </div>
         @endforeach
+    </div>
+
+    <div class="card mb-4" data-rfq-submissions>
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <span><i class="bi bi-send"></i> RFQ Submission Summary</span>
+            <span class="text-muted-soft small fw-normal">RFQs sent to HBDs Operations</span>
+        </div>
+        <div class="card-body">
+            @include('admin.dashboard._received_tiles', ['figures' => $submissions, 'sent' => true])
+        </div>
     </div>
 
     @php

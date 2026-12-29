@@ -22,14 +22,7 @@
     // more than one assignee's part to Data Entry.
     $pendingBadgeCount = match (true) {
         auth()->user()->hasRole('HBDs Operations') => \App\Models\Rfq::awaitingAssignment()->count(),
-        auth()->user()->hasRole('Sourcing') => \Illuminate\Support\Facades\DB::table('rfq_user')
-            ->join('rfqs', 'rfqs.id', '=', 'rfq_user.rfq_id')
-            ->where('rfqs.status', 'Pending')
-            ->where('rfq_user.user_id', auth()->id())
-            ->whereNull('rfq_user.status')
-            ->whereNull('rfq_user.completed_at')
-            ->whereNull('rfq_user.returned_at')
-            ->count() + \App\Models\Rfq::awaitingFinalizeCount(auth()->id()),
+        auth()->user()->hasRole('Sourcing') => \App\Models\Rfq::sourcingPendingCount(auth()->id()),
         auth()->user()->hasRole('Data Entry') => \Illuminate\Support\Facades\DB::table('rfq_user')
             ->whereNull('status')
             ->whereNotNull('completed_at')
@@ -104,6 +97,11 @@
     <a href="{{ route('admin.sourcing-calls.index') }}" class="nav-link {{ request()->routeIs('admin.sourcing-calls.index') ? 'active' : '' }}">
         <i class="bi bi-telephone"></i>
         <span class="nav-link-label">Daily Summary</span>
+    </a>
+    {{-- Their own RFQs received, completed, overdue and rejected, day by day (SourcingReportController). --}}
+    <a href="{{ route('admin.sourcing-report.index') }}" class="nav-link {{ request()->routeIs('admin.sourcing-report.*') ? 'active' : '' }}">
+        <i class="bi bi-file-earmark-bar-graph"></i>
+        <span class="nav-link-label">Daily RFQ Report</span>
     </a>
 @endif
 @if (auth()->user()->hasRole('Data Entry'))
@@ -269,3 +267,21 @@
 <a href="{{ route('admin.rfqs.index', ['status' => 'Completed']) }}" class="nav-link {{ request()->routeIs('admin.rfqs.index') && request('status') === 'Completed' ? 'active' : '' }}">
     <i class="bi bi-check2-circle"></i> Closed RFQs
 </a>
+{{-- Requests for more RFQs (RfqRequestController): Sourcing asks — their own
+     request waiting shows in grey; HBDs Operations answer — the requests
+     waiting show as a red count. --}}
+@if (auth()->user()->canAskForRfqs() || auth()->user()->canAnswerRfqRequests())
+    @php
+        $rfqRequestsWaiting = auth()->user()->canAnswerRfqRequests() ? \App\Models\RfqRequest::waitingCount() : 0;
+        $ownRfqRequestWaiting = $rfqRequestsWaiting === 0 && auth()->user()->canAskForRfqs() && \App\Models\RfqRequest::waitingFrom(auth()->user()) !== null;
+    @endphp
+    <a href="{{ route('admin.rfq-requests.index') }}" class="nav-link {{ request()->routeIs('admin.rfq-requests.*') ? 'active' : '' }}">
+        <i class="bi bi-inbox"></i>
+        <span class="nav-link-label">RFQ Requests</span>
+        @if ($rfqRequestsWaiting > 0)
+            <span class="nav-link-count" title="{{ $rfqRequestsWaiting }} waiting for an answer">{{ $rfqRequestsWaiting }}</span>
+        @elseif ($ownRfqRequestWaiting)
+            <span class="badge badge-soft-secondary ms-auto" title="Your request is waiting for an answer">Waiting</span>
+        @endif
+    </a>
+@endif

@@ -8,6 +8,9 @@
     RFQs created over time; the latest RFQs, marked Overdue or Due soon
     where a task is; and their alerts.
 
+    Above them, while any wait, Sourcing's requests for more RFQs
+    (RfqRequestController), for those who answer them.
+
     Expects: $overview, $rfqActivity, $recentRfqs, $notifications.
 --}}
 @extends('layouts.app')
@@ -16,6 +19,13 @@
 
 @section('content')
     @include('admin.dashboard._header', ['subtitle' => "Where every RFQ stands — what's pending, what's past its target, and what's stopped or closed."])
+
+    @if (auth()->user()->canAnswerRfqRequests() && ($rfqRequestsWaiting = \App\Models\RfqRequest::waitingCount()) > 0)
+        <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2" data-rfq-requests-waiting>
+            <span><i class="bi bi-inbox"></i> {{ trans_choice('1 request for more RFQs from Sourcing is|:count requests for more RFQs from Sourcing are', $rfqRequestsWaiting, ['count' => $rfqRequestsWaiting]) }} waiting for your answer.</span>
+            <a href="{{ route('admin.rfq-requests.index') }}#waiting" class="btn btn-sm btn-primary">Review requests</a>
+        </div>
+    @endif
 
     {{-- Every RFQ by status, each card leading to the RFQs it counted. --}}
     <div class="row g-3 mb-4" id="rfq-statuses">
