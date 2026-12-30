@@ -37,7 +37,7 @@ function rfqsCreatedAt(string $at, int $count = 1, ?User $creator = null): void
     ]);
 }
 
-it('shows Sourcing what came in through the system, and sends their request to those who answer', function () {
+it('shows Sourcing only the RFQs that reached them, and sends their request to those who answer', function () {
     Notification::fake();
     $riley = requestStaff('Sourcing', 'Riley Chen');
     $ops = requestStaff('HBDs Operations', 'Nimal Silva');
@@ -48,23 +48,44 @@ it('shows Sourcing what came in through the system, and sends their request to t
     rfqsCreatedAt('2026-12-29 08:45', 2);
     rfqsCreatedAt('2026-12-03 09:00');
     rfqsCreatedAt('2026-11-20 09:00');
-    // Given to Riley today: no longer waiting to be assigned, and theirs to work on.
+    // Given to Riley in November and today, to Sam today: no longer waiting to be assigned.
+    test()->travelTo(CarbonImmutable::parse('2026-11-20 09:30', Setting::DEFAULT_TIMEZONE));
+    splitAmong(Rfq::factory()->create(['created_at' => now()]), [1 => $riley]);
     test()->travelTo(CarbonImmutable::parse('2026-12-29 09:00', Setting::DEFAULT_TIMEZONE));
     splitAmong(Rfq::factory()->create(['created_at' => now()]), [1 => $riley]);
+    splitAmong(Rfq::factory()->create(['created_at' => now()]), [1 => $sam]);
     test()->travelTo(CarbonImmutable::parse('2026-12-29 10:00', Setting::DEFAULT_TIMEZONE));
 
+    // Riley sees only their own: not the whole system's, nor Sam's.
     $page = test()->actingAs($riley)->get(route('admin.rfq-requests.index'))->assertOk();
-    expect($page->viewData('figures'))->toBe(['today' => 3, 'month' => 4, 'total' => 5, 'waiting' => 4])
-        ->and($page->viewData('yourReceived'))->toBe(['today' => 1, 'month' => 1])
-        ->and($page->viewData('yourPending'))->toBe(1);
-    $page->assertSee('RFQs received through the system')->assertSee('Send request');
+    expect($page->viewData('figures'))->toBeNull()
+        ->and($page->viewData('yourReceived'))->toBe(['today' => 1, 'month' => 1, 'total' => 2])
+        ->and($page->viewData('yourPending'))->toBe(2);
+    $page->assertSeeText("RFQs you've received")
+        ->assertSeeInOrder(['Received today', 'Received this month', 'Total received', 'Parts to work on now'])
+        ->assertDontSee('RFQs received through the system')
+        ->assertDontSee('Waiting to be assigned to Sourcing')
+        ->assertSee('Send request');
+
+    test()->actingAs($riley)->get(route('admin.dashboard'))->assertOk()
+        ->assertSeeText("RFQs you've received")
+        ->assertDontSee('RFQs received through the system')
+        ->assertDontSee('Waiting to be assigned to Sourcing')
+        ->assertViewHas('yourReceived', ['today' => 1, 'month' => 1, 'total' => 2]);
+
+    // Those who answer see the whole system's.
+    $opsPage = test()->actingAs($ops)->get(route('admin.rfq-requests.index'))->assertOk()
+        ->assertSee('RFQs received through the system')
+        ->assertSee('Waiting to be assigned to Sourcing');
+    expect($opsPage->viewData('figures'))->toBe(['today' => 4, 'month' => 5, 'total' => 7, 'waiting' => 4])
+        ->and($opsPage->viewData('yourReceived'))->toBeNull();
 
     test()->actingAs($riley)->post(route('admin.rfq-requests.store'), ['rfq_count' => 3, 'reason' => 'I have finished everything assigned to me.'])
         ->assertRedirect()->assertSessionHas('status');
 
     $request = RfqRequest::sole();
     expect([$request->user_id, $request->rfq_count, $request->reason, $request->pending_when_asked, $request->status])
-        ->toBe([$riley->id, 3, 'I have finished everything assigned to me.', 1, RfqRequest::PENDING]);
+        ->toBe([$riley->id, 3, 'I have finished everything assigned to me.', 2, RfqRequest::PENDING]);
 
     Notification::assertSentTo([$ops, $trainee], RfqRequestSubmitted::class, function (RfqRequestSubmitted $alert, array $channels, User $notifiable) use ($request) {
         $data = $alert->toArray($notifiable);

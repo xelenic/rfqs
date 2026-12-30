@@ -606,20 +606,25 @@ class PerformanceReports
     }
 
     /**
-     * How many RFQs reached $person in Sourcing from $from to $to ("Y-m-d",
-     * days in the working hours' time zone) — sourcingDayReport()'s received,
-     * without the rest of it. Each RFQ once.
+     * How many RFQs reached $person in Sourcing today, this month (days in
+     * the working hours' time zone) and altogether — sourcingDayReport()'s
+     * received, without the rest of it. Each RFQ once.
+     *
+     * @return array{today: int, month: int, total: int}
      */
-    public function receivedRfqCount(User $person, string $from, string $to): int
+    public function receivedRfqFigures(User $person): array
     {
-        [$start] = $this->dayBounds($from);
-        [, $end] = $this->dayBounds($to);
+        $today = Setting::today();
+        [$dayStart, $dayEnd] = $this->dayBounds($today);
+        [$monthStart] = $this->dayBounds(substr($today, 0, 8).'01');
+        $events = $this->receivedEvents($person, $this->ownSourcingParts($person));
+        $count = fn (Collection $events) => $events->pluck('rfq_id')->unique()->count();
 
-        return $this->receivedEvents($person, $this->ownSourcingParts($person))
-            ->filter(fn (array $event) => $event['at']->between($start, $end))
-            ->pluck('rfq_id')
-            ->unique()
-            ->count();
+        return [
+            'today' => $count($events->filter(fn (array $event) => $event['at']->between($dayStart, $dayEnd))),
+            'month' => $count($events->filter(fn (array $event) => $event['at']->between($monthStart, $dayEnd))),
+            'total' => $count($events),
+        ];
     }
 
     /**

@@ -1,8 +1,9 @@
 {{--
-    The RFQ Requests page (Admin\RfqRequestController::index()). First, how
-    many RFQs have come in through the system. Then, for a Sourcing member
-    (rfq-requests.create): how many reached them, their request waiting (to
-    withdraw) or the form to ask for more, and their requests with the
+    The RFQ Requests page (Admin\RfqRequestController::index()). First, for
+    those who answer, how many RFQs have come in through the system; a
+    Sourcing member (rfq-requests.create) sees only their own: how many
+    reached them and their parts to work on now. Then, for the member: their
+    request waiting (to withdraw) or the form to ask for more, and their requests with the
     answers. For those who answer (rfq-requests.respond): the requests
     waiting, oldest first, each with the member's workload then and now and
     a form to approve (for how many) or decline (saying why); then the ones
@@ -24,19 +25,32 @@
 @endphp
 
 @section('content')
-    <div class="card mb-4" data-rfqs-received>
-        <div class="card-header"><i class="bi bi-inboxes"></i> RFQs received through the system</div>
-        <div class="card-body">
-            @include('admin.dashboard._received_tiles', ['figures' => $figures, 'waitingUrl' => $unassignedUrl])
+    @if ($answers)
+        <div class="card mb-4" data-rfqs-received>
+            <div class="card-header"><i class="bi bi-inboxes"></i> RFQs received through the system</div>
+            <div class="card-body">
+                @include('admin.dashboard._received_tiles', ['figures' => $figures, 'waitingUrl' => $unassignedUrl])
 
-            @if ($asks)
-                <p class="small text-muted-soft mt-3 mb-0" data-your-received>
-                    Assigned to you: <strong>{{ $rfqs($yourReceived['today']) }}</strong> today · <strong>{{ $rfqs($yourReceived['month']) }}</strong> this month.
-                    You have <strong>{{ trans_choice('1 part|:count parts', $yourPending, ['count' => $yourPending]) }}</strong> to work on now.
-                </p>
-            @endif
+                @if ($asks)
+                    <p class="small text-muted-soft mt-3 mb-0" data-your-received>
+                        Assigned to you: <strong>{{ $rfqs($yourReceived['today']) }}</strong> today · <strong>{{ $rfqs($yourReceived['month']) }}</strong> this month.
+                        You have <strong>{{ trans_choice('1 part|:count parts', $yourPending, ['count' => $yourPending]) }}</strong> to work on now.
+                    </p>
+                @endif
+            </div>
         </div>
-    </div>
+    @else
+        <div class="card mb-4" data-rfqs-received="mine">
+            <div class="card-header"><i class="bi bi-inboxes"></i> RFQs you've received</div>
+            <div class="card-body">
+                @include('admin.dashboard._received_tiles', [
+                    'figures' => $yourReceived + ['pending' => $yourPending],
+                    'mine' => true,
+                    'pendingUrl' => route('admin.rfqs.index', ['status' => 'Pending']),
+                ])
+            </div>
+        </div>
+    @endif
 
     @if ($asks)
         <div class="card mb-4" id="ask">

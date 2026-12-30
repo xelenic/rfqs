@@ -185,21 +185,14 @@ class DashboardController extends Controller
             // picked an earlier one to fill in.
             $callsDay = SourcingDayFigure::dayAsked($request->query('calls_date'));
 
-            $today = Setting::today();
-            $reports = new PerformanceReports;
-
             return view('admin.dashboard.sourcing', [
                 'callsDay' => $callsDay,
                 'callsFigure' => SourcingDayFigure::query()->where('user_id', $user->id)->where('day', $callsDay)->first(),
                 'overview' => $overview,
                 'notifications' => $this->sourcingNotifications($overview),
-                // What's come in through the system, what reached them, and
-                // their latest request for more (RfqRequestController).
-                'received' => Rfq::receivedFigures(),
-                'yourReceived' => [
-                    'today' => $reports->receivedRfqCount($user, $today, $today),
-                    'month' => $reports->receivedRfqCount($user, substr($today, 0, 8).'01', $today),
-                ],
+                // The RFQs that reached them — only their own — and their
+                // latest request for more (RfqRequestController).
+                'yourReceived' => (new PerformanceReports)->receivedRfqFigures($user),
                 'latestRequest' => $user->canAskForRfqs()
                     ? RfqRequest::query()->where('user_id', $user->id)->where('status', '!=', RfqRequest::WITHDRAWN)
                         ->where('created_at', '>=', now()->subDays(self::LATEST_REQUEST_DAYS))->with('respondedBy')->latest('id')->first()

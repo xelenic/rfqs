@@ -8,12 +8,12 @@
     Their supplier calls for a day are entered here, for the Sourcing Summary
     report (SourcingDayFigureController::updateOwnCalls()).
 
-    How many RFQs have come in through the system, and reached them, with the
-    way to ask HBDs Operations for more and their latest request's answer
-    (RfqRequestController).
+    How many RFQs have reached them — only their own, not the whole
+    system's — with the way to ask HBDs Operations for more and their latest
+    request's answer (RfqRequestController).
 
     Expects: $overview, $notifications, $callsDay ("Y-m-d"), $callsFigure,
-    $received (Rfq::receivedFigures()), $yourReceived (today, month),
+    $yourReceived (PerformanceReports::receivedRfqFigures()),
     $latestRequest (RfqRequest|null).
 --}}
 @extends('layouts.app')
@@ -77,9 +77,9 @@
         @endforeach
     </div>
 
-    <div class="card mb-4" data-rfqs-received>
+    <div class="card mb-4" data-rfqs-received="mine">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <span><i class="bi bi-inboxes"></i> RFQs received through the system</span>
+            <span><i class="bi bi-inboxes"></i> RFQs you've received</span>
             @if (auth()->user()->canAskForRfqs())
                 @if ($latestRequest?->isWaiting())
                     <a href="{{ route('admin.rfq-requests.index') }}#ask" class="small fw-semibold">Your request <i class="bi bi-arrow-right"></i></a>
@@ -89,11 +89,8 @@
             @endif
         </div>
         <div class="card-body">
-            @include('admin.dashboard._received_tiles', ['figures' => $received])
-            <p class="small text-muted-soft mt-3 mb-0" data-your-received>
-                Assigned to you: <strong>{{ trans_choice('1 RFQ|:count RFQs', $yourReceived['today'], ['count' => $yourReceived['today']]) }}</strong> today ·
-                <strong>{{ trans_choice('1 RFQ|:count RFQs', $yourReceived['month'], ['count' => $yourReceived['month']]) }}</strong> this month.
-            </p>
+            {{-- Their parts to work on are already the Pending card above. --}}
+            @include('admin.dashboard._received_tiles', ['figures' => $yourReceived, 'mine' => true])
             @if ($latestRequest)
                 @php
                     $askedFor = trans_choice('1 more RFQ|:count more RFQs', $latestRequest->rfq_count, ['count' => $latestRequest->rfq_count]);

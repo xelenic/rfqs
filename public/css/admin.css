@@ -972,6 +972,10 @@ h6, .h6 { font-size: 0.85rem; }
   .today-tiles.is-row {
     grid-template-columns: repeat(4, 1fr);
   }
+
+  .today-tiles.is-row.is-three {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 a.today-tile-link {

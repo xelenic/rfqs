@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Rfq;
 use App\Models\RfqRequest;
-use App\Models\Setting;
 use App\Notifications\RfqRequestAnswered;
 use App\Notifications\RfqRequestSubmitted;
 use App\PerformanceReports;
@@ -18,8 +17,8 @@ use Illuminate\View\View;
 
 /**
  * Requests for more RFQs, since 2026-12-29 at the user's request. A Sourcing
- * member (rfq-requests.create) sees how many RFQs have come in through the
- * system, and asks HBDs Operations for more when they haven't enough;
+ * member (rfq-requests.create) sees how many RFQs have reached them (only
+ * their own, since 2026-12-30), and asks HBDs Operations for more when they haven't enough;
  * HBDs Operations and Admin (rfq-requests.respond) see the requests, review
  * each against the member's workload, and approve or decline it — and the
  * member is told in their bell (RfqRequestAnswered). See App\Models\RfqRequest.
@@ -32,8 +31,8 @@ class RfqRequestController extends Controller
     public const PER_PAGE = 20;
 
     /**
-     * The RFQ Requests page: what's come in through the system; for a
-     * Sourcing member, their request waiting (or the form to ask) and their
+     * The RFQ Requests page: for those who answer, what's come in through
+     * the system; for a Sourcing member, what reached them, their request waiting (or the form to ask) and their
      * requests; for those who answer, the requests waiting, each with the
      * member's workload, and the ones answered.
      */
@@ -45,8 +44,6 @@ class RfqRequestController extends Controller
 
         abort_unless($asks || $answers, 403, 'Your role doesn\'t ask for or answer requests for more RFQs.');
 
-        $today = Setting::today();
-        $reports = new PerformanceReports;
         $waiting = $answers
             ? RfqRequest::query()->waiting()->with('user')->oldest()->get()
             : collect();
@@ -54,13 +51,11 @@ class RfqRequestController extends Controller
         return view('admin.rfq_requests.index', [
             'asks' => $asks,
             'answers' => $answers,
-            'figures' => Rfq::receivedFigures(),
+            // The whole system's for those who answer; a member only sees their own.
+            'figures' => $answers ? Rfq::receivedFigures() : null,
             'yourWaiting' => $asks ? RfqRequest::waitingFrom($user) : null,
             'yourPending' => $asks ? Rfq::sourcingPendingCount($user->id) : 0,
-            'yourReceived' => $asks ? [
-                'today' => $reports->receivedRfqCount($user, $today, $today),
-                'month' => $reports->receivedRfqCount($user, substr($today, 0, 8).'01', $today),
-            ] : null,
+            'yourReceived' => $asks ? (new PerformanceReports)->receivedRfqFigures($user) : null,
             'yourRequests' => $asks
                 ? RfqRequest::query()->where('user_id', $user->id)->with('respondedBy')->latest('id')->paginate(self::PER_PAGE, pageName: 'yours')->withQueryString()
                 : null,
