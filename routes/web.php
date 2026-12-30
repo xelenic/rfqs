@@ -106,6 +106,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::get('reports/sourcing-kpi', [PerformanceReportController::class, 'sourcingKpi'])->name('reports.sourcing-kpi');
     Route::get('reports/sourcing-kpi/export', [PerformanceReportController::class, 'sourcingKpiExport'])->name('reports.sourcing-kpi.export');
     Route::get('reports/procurement-evaluation', [PerformanceReportController::class, 'procurementEvaluation'])->name('reports.procurement-evaluation');
+    Route::get('reports/procurement-evaluation/details', [PerformanceReportController::class, 'procurementEvaluationDetails'])->name('reports.procurement-evaluation.details');
     Route::put('reports/procurement-evaluation', [PerformanceReportController::class, 'updateProcurementEvaluation'])->name('reports.procurement-evaluation.update');
     Route::get('reports/marketing', [PerformanceReportController::class, 'marketing'])->name('reports.marketing');
     Route::get('reports/gm-rejections', [PerformanceReportController::class, 'gmRejections'])->name('reports.gm-rejections');

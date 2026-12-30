@@ -36,6 +36,30 @@ class ProcurementEvaluation extends Model
         'unattended_calls' => ['k', 'unattendedCalls', 'Unattended calls from suppliers'],
     ];
 
+    /**
+     * The form's items, a to o, as the business's Procurement Evaluation
+     * Report names them: letter => criterion.
+     *
+     * @var array<string, string>
+     */
+    public const ITEMS = [
+        'a' => 'Number of working days for the month',
+        'b' => 'Expected RFQ to be completed',
+        'c' => 'Total RFQ received',
+        'd' => 'Total quotations completed',
+        'e' => 'RFQ Completed Rate (Based on (b))',
+        'f' => 'RFQ Completed Rate (Based on (c))',
+        'g' => 'Average of successful calls made per day',
+        'h' => 'Total winning quotations',
+        'i' => 'Quotation Winning Rate',
+        'j' => 'Average RFQ completion Time (Hours)',
+        'k' => 'Unattended calls from suppliers',
+        'l' => 'Total No of Item for Month',
+        'm' => 'Total No of Rejected RFQs',
+        'n' => 'Total No of Overdue RFQs',
+        'o' => 'Target Exceeded RFQs',
+    ];
+
     protected $fillable = [
         'user_id',
         'month',

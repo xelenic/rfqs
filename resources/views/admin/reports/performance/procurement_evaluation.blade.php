@@ -7,6 +7,8 @@
     (Setting::evaluationSignOff()) and the notes on item b. The figures the
     form asks to enter by hand (a, g, h, i, k: App\Models\ProcurementEvaluation)
     are entered in the card above it, with reports.evaluation-figures.
+    Clicking a value opens what's behind it — the days or the RFQs — in
+    #evaluationDetailsModal (_evaluation_details).
 
     Expects: $evaluation (null when nobody's in Sourcing), $person, $everyone,
     $month ("Y-m"), $monthLabel, $thisMonth, $signOff.
@@ -67,37 +69,38 @@
                 ->join(' + ');
 
             // Each of the form's items: [letter, what it is, how it's got, value, rating (or false: not a rated item), the KPI key entered in its place].
+            $itemNames = \App\Models\ProcurementEvaluation::ITEMS;
             $items = [
-                ['a', 'Number of working days for the month',
+                ['a', $itemNames['a'],
                     $isEntered('days') ? 'Entered by hand. The system counted '.$count($row['system']['days']).'.' : 'From the system: the days of their working week that weren\'t company holidays or a full-day leave HR approved.',
                     $count($row['days']), false, 'days'],
-                ['b', 'Expected RFQ to be completed',
+                ['b', $itemNames['b'],
                     ($expectedWorking !== '' ? $expectedWorking.'. ' : 'No working days. ').$tenure.'.',
                     $count($row['expected']), false, null],
-                ['c', 'Total RFQ received', 'From the system: the RFQs they were given a part of in the month.', $count($row['received']), false, null],
-                ['d', 'Total quotations completed', 'From the system: the RFQs they finalized in the month.', $count($row['completed']), false, null],
-                ['e', 'RFQ Completed Rate (Based on (b))', 'Total quotations completed ÷ Expected RFQ to be completed × 100 = '.$count($row['completed']).' ÷ '.$count($row['expected']).' × 100.',
+                ['c', $itemNames['c'], 'From the system: the RFQs they were given a part of in the month.', $count($row['received']), false, null],
+                ['d', $itemNames['d'], 'From the system: the RFQs they finalized in the month.', $count($row['completed']), false, null],
+                ['e', $itemNames['e'], 'Total quotations completed ÷ Expected RFQ to be completed × 100 = '.$count($row['completed']).' ÷ '.$count($row['expected']).' × 100.',
                     $row['expected'] === 0 ? '—' : $percent($row['rateOfExpected']), $ratings['rateOfExpected'], null],
-                ['f', 'RFQ Completed Rate (Based on (c))', 'Total quotations completed ÷ Total RFQ received × 100 = '.$count($row['completed']).' ÷ '.$count($row['received']).' × 100.',
+                ['f', $itemNames['f'], 'Total quotations completed ÷ Total RFQ received × 100 = '.$count($row['completed']).' ÷ '.$count($row['received']).' × 100.',
                     $row['received'] === 0 ? '—' : $percent($row['rateOfReceived']), $ratings['rateOfReceived'], null],
-                ['g', 'Average of successful calls made per day',
+                ['g', $itemNames['g'],
                     $isEntered('callsPerDay') ? 'Entered by hand. From the calls they entered, the system worked out '.number_format($row['system']['callsPerDay'], 2).'.' : 'From the system: the '.$count($row['successfulCalls']).' successful supplier calls they entered ÷ the '.$count($row['days']).' working days (a).',
                     number_format($row['callsPerDay'], 2), $ratings['callsPerDay'], 'callsPerDay'],
-                ['h', 'Total winning quotations',
+                ['h', $itemNames['h'],
                     $isEntered('won') ? 'Entered by hand. The system counted '.$count($row['system']['won']).' approved by the General Manager.' : 'From the system: the RFQs they finalized that the General Manager approved in the month.',
                     $count($row['won']), false, 'won'],
-                ['i', 'Quotation Winning Rate',
+                ['i', $itemNames['i'],
                     $isEntered('winRate') ? 'Entered by hand. Total winning quotations ÷ Total quotations completed × 100 would be '.$percent($row['system']['winRate']).'.' : 'Total winning quotations ÷ Total quotations completed × 100 = '.$count($row['won']).' ÷ '.$count($row['completed']).' × 100.',
                     $row['completed'] === 0 && ! $isEntered('winRate') ? '—' : $percent($row['winRate']), $ratings['winRate'], 'winRate'],
-                ['j', 'Average RFQ completion Time (Hours)', 'From the system: the working hours from receiving a part to finalizing it, on average over the parts they finalized.',
+                ['j', $itemNames['j'], 'From the system: the working hours from receiving a part to finalizing it, on average over the parts they finalized.',
                     $evaluation['averageHours'] === null ? '—' : number_format($evaluation['averageHours'], 2).' hours', $ratings['average'], null],
-                ['k', 'Unattended calls from suppliers',
+                ['k', $itemNames['k'],
                     $isEntered('unattendedCalls') ? 'Entered by hand. The system counted '.$count($row['system']['unattendedCalls']).'.' : 'From the system: the unattended calls from suppliers they entered for the month.',
                     $count($row['unattendedCalls']), false, 'unattendedCalls'],
-                ['l', 'Total No of Item for Month', 'From the system: the items of the RFQs they received.', $count($row['items']), false, null],
-                ['m', 'Total No of Rejected RFQs', 'From the system: the RFQs a reviewer rejected back to them. A Return for changes doesn\'t count.', $count($row['rejected']), false, null],
-                ['n', 'Total No of Overdue RFQs', 'From the system: the RFQs that went over their Sourcing target.', $count($row['overdue']), false, null],
-                ['o', 'Target Exceeded RFQs', '(Total quotations completed − Overdue) − Expected RFQ to be completed = ('.$count($row['completed']).' − '.$count($row['overdue']).') − '.$count($row['expected']).'.',
+                ['l', $itemNames['l'], 'From the system: the items of the RFQs they received.', $count($row['items']), false, null],
+                ['m', $itemNames['m'], 'From the system: the RFQs a reviewer rejected back to them. A Return for changes doesn\'t count.', $count($row['rejected']), false, null],
+                ['n', $itemNames['n'], 'From the system: the RFQs that went over their Sourcing target.', $count($row['overdue']), false, null],
+                ['o', $itemNames['o'], '(Total quotations completed − Overdue) − Expected RFQ to be completed = ('.$count($row['completed']).' − '.$count($row['overdue']).') − '.$count($row['expected']).'.',
                     $signed($row['targetExceeded']), false, null],
             ];
 
@@ -218,7 +221,9 @@
                                 </td>
                                 <td class="evaluation-value-col">
                                     <div class="evaluation-value">
-                                        {{ $value }}
+                                        <button type="button" class="btn btn-link p-0 idle-breakdown-link evaluation-value-link" title="See what's behind it"
+                                                data-evaluation-details-title="{{ $letter }}. {{ $criterion }}"
+                                                data-evaluation-details="{{ route('admin.reports.procurement-evaluation.details', ['person' => $person->id, 'month' => $month, 'item' => $letter]) }}">{{ $value }}</button>
                                         @if ($enteredKey !== null && $isEntered($enteredKey))
                                             <span class="badge badge-soft-primary evaluation-entered" title="Entered by hand"><i class="bi bi-pencil"></i> Entered</span>
                                         @endif
@@ -310,6 +315,18 @@
                 </table>
                 <p class="small fw-semibold mb-1">2) Related to e, f, g, i and j</p>
                 <p class="small text-muted-soft mb-0">These are rated with the Performance Rating Structure above. A figure between two bands takes the lower one: 90.5% is Low, 94.9% Neutral, and 25% Excellent. Any quotation won at all is at least Low.</p>
+            </div>
+        </div>
+
+        <div class="modal fade" id="evaluationDetailsModal" tabindex="-1" aria-labelledby="evaluationDetailsTitle" aria-hidden="true">
+            <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="evaluationDetailsTitle"><i class="bi bi-list-check"></i> <span data-evaluation-details-heading>Details</span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body" data-evaluation-details-body></div>
+                </div>
             </div>
         </div>
     @endif

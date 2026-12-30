@@ -4164,13 +4164,17 @@ window.renderRfqProgressChart = function () {
 //   #idleBreakdownModal) — a day, Back, or the link between the two inside
 //   it loads in place;
 // - Sourcing Summary: the RFQs behind a figure
-//   (PerformanceReportController::sourcingSummaryRfqs(), #summaryRfqsModal).
+//   (PerformanceReportController::sourcingSummaryRfqs(), #summaryRfqsModal);
+// - Procurement Evaluation: what's behind a value — the days or the RFQs
+//   (PerformanceReportController::procurementEvaluationDetails(),
+//   #evaluationDetailsModal) — another item in its sum loads in place.
 // Only the latest click's answer is shown, so a slow one can't replace a
 // later one.
 (function () {
     var popups = [
         { attribute: 'data-idle-breakdown', modal: 'idleBreakdownModal', failed: 'Couldn\'t load how it\'s worked out. Close this and try again.' },
         { attribute: 'data-summary-rfqs', modal: 'summaryRfqsModal', failed: 'Couldn\'t load the RFQs. Close this and try again.' },
+        { attribute: 'data-evaluation-details', modal: 'evaluationDetailsModal', failed: 'Couldn\'t load what\'s behind it. Close this and try again.' },
     ];
     var latest = 0;
 

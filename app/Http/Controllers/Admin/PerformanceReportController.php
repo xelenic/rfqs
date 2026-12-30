@@ -369,6 +369,88 @@ class PerformanceReportController extends Controller
     }
 
     /**
+     * What's behind one value of a Sourcing member's Procurement Evaluation —
+     * the popup opened by clicking it (public/js/admin.js loads this into
+     * #evaluationDetailsModal), since 2026-12-30 at the user's request:
+     * ?item= is the form's letter (ProcurementEvaluation::ITEMS), for
+     * ?person in the ?month (PerformanceReports::procurementEvaluationDetails()).
+     * The days behind a, b, g and k; the RFQs behind the rest, one line an
+     * RFQ with its parts in the figure and where each is now. Anything else
+     * is a 404, so the popup never shows a redirect.
+     */
+    public function procurementEvaluationDetails(Request $request): View
+    {
+        $this->authorizeReports($request);
+
+        $item = (string) $request->query('item');
+        $person = PerformanceReports::people('Sourcing')->firstWhere('id', (int) $request->query('person'));
+        [$month, $thisMonth] = $this->month($request);
+
+        abort_if(! array_key_exists($item, ProcurementEvaluation::ITEMS) || $person === null || $month !== $request->query('month'), 404);
+
+        $reports = new PerformanceReports;
+        $details = $reports->procurementEvaluationDetails($person, $month);
+
+        return view('admin.reports.performance._evaluation_details', [
+            'item' => $item,
+            'evaluation' => $reports->procurementEvaluation($person, $month),
+            'days' => $details['days'],
+            'rows' => self::evaluationRows($item, $details),
+            'person' => $person,
+            'month' => $month,
+            'monthLabel' => CarbonImmutable::parse("{$month}-01")->format('F Y'),
+            'thisMonth' => $thisMonth,
+        ]);
+    }
+
+    /**
+     * The RFQs behind one of the evaluation's values (procurementEvaluation
+     * Details()): the parts in it — received in the month (c, l), finalized
+     * (d, e, j), either (f), won (h), finalized or won (i), rejected (m),
+     * over target (n), finalized or over target (o) — one row an RFQ, each
+     * with its parts, in the order of what put them in it (received,
+     * finalized, approved…). None for the days' items.
+     *
+     * @param  array{parts: Collection<int, array<string, mixed>>, rfqs: Collection<int, Rfq>}  $details
+     * @return Collection<int, array{rfq: Rfq, items: int, parts: Collection<int, array<string, mixed>>}>
+     */
+    private static function evaluationRows(string $item, array $details): Collection
+    {
+        $in = match ($item) {
+            'c', 'l' => fn (array $part) => $part['received'] !== null,
+            'd', 'e', 'j' => fn (array $part) => $part['finalized'] !== null,
+            'f' => fn (array $part) => $part['received'] !== null || $part['finalized'] !== null,
+            'h' => fn (array $part) => $part['won'] !== null,
+            'i' => fn (array $part) => $part['finalized'] !== null || $part['won'] !== null,
+            'm' => fn (array $part) => $part['rejections'] !== [],
+            'n' => fn (array $part) => $part['overdue'] !== null,
+            'o' => fn (array $part) => $part['finalized'] !== null || $part['overdue'] !== null,
+            default => fn () => false,
+        };
+        // In the order of what put each part in the figure.
+        $when = fn (array $part): int => (match ($item) {
+            'd', 'e', 'j', 'o' => $part['finalized'] ?? $part['overdue']['at'] ?? null,
+            'h', 'i' => $part['won'] ?? $part['finalized'] ?? null,
+            'm' => $part['rejections'][0]['at'] ?? null,
+            'n' => $part['overdue']['at'] ?? null,
+            default => $part['received'] ?? $part['finalized'] ?? null,
+        } ?? now())->getTimestamp();
+
+        return $details['parts']
+            ->filter($in)
+            ->filter(fn (array $part) => $details['rfqs']->has($part['rfq_id']))
+            ->groupBy('rfq_id')
+            ->map(fn (Collection $parts, int $rfqId) => [
+                'rfq' => $details['rfqs']->get($rfqId),
+                'items' => (int) $details['rfqs']->get($rfqId)->number_of_items,
+                'parts' => $parts->sortBy('part')->values(),
+                'at' => $parts->min($when),
+            ])
+            ->sortBy([['at', 'asc'], fn (array $a, array $b) => strnatcmp((string) $a['rfq']->rfq_number, (string) $b['rfq']->rfq_number)])
+            ->values();
+    }
+
+    /**
      * Saves the figures of a Sourcing member's month that the evaluation
      * form asks to enter by hand (ProcurementEvaluation::FIGURES) — with
      * reports.evaluation-figures. A figure left blank goes back to the

@@ -2,6 +2,7 @@
 
 use App\Models\Attendance;
 use App\Models\AttendanceSheet;
+use App\Models\ProcurementEvaluation;
 use App\Models\Rfq;
 use App\Models\RfqComment;
 use App\Models\RfqReturn;
@@ -15,6 +16,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -348,4 +350,86 @@ it('keeps the day someone joined, given on the Users form', function () {
 
     expect($morgan->refresh()->joined_on->toDateString())->toBe('2026-09-01')
         ->and(DB::table('users')->where('id', $morgan->id)->value('name'))->toBe('Morgan P.');
+});
+
+// ---- The Procurement Evaluation's values, opened ------------------------------------
+
+/**
+ * What's behind item $item of $person's Procurement Evaluation for $month
+ * (PerformanceReportController::procurementEvaluationDetails()), as an Admin
+ * sees it.
+ */
+function evaluationDetails(User $person, string $month, string $item): TestResponse
+{
+    return test()->actingAs(userWithRole('Admin'))
+        ->get(route('admin.reports.procurement-evaluation.details', ['person' => $person->id, 'month' => $month, 'item' => $item]))
+        ->assertOk();
+}
+
+it('opens the RFQs behind each of the evaluation\'s values, adding up to it', function () {
+    ['riley' => $riley] = septemberKpiWork();
+    $row = (new PerformanceReports)->procurementEvaluation($riley, '2026-09')['row'];
+    $numbers = fn (string $item) => evaluationDetails($riley, '2026-09', $item)->viewData('rows')->map(fn (array $rfqRow) => $rfqRow['rfq']->rfq_number)->all();
+
+    expect($numbers('c'))->toBe(['RFQ9001', 'RFQ9002', 'RFQ9003', 'RFQ9004'])->toHaveCount($row['received'])
+        // RFQ9003 and RFQ9004 went back, so they're not finalized now.
+        ->and($numbers('d'))->toBe(['RFQ9001', 'RFQ9002'])->toHaveCount($row['completed'])
+        ->and($numbers('h'))->toBe(['RFQ9001'])->toHaveCount($row['won'])
+        ->and($numbers('m'))->toBe(['RFQ9003'])->toHaveCount($row['rejected'])
+        ->and($numbers('n'))->toBe(['RFQ9002'])->toHaveCount($row['overdue'])
+        // f has both c's and d's; o, d's and n's.
+        ->and($numbers('f'))->toBe(['RFQ9001', 'RFQ9002', 'RFQ9003', 'RFQ9004'])
+        ->and($numbers('o'))->toBe(['RFQ9001', 'RFQ9002']);
+
+    $items = evaluationDetails($riley, '2026-09', 'l');
+    expect($items->viewData('rows')->sum('items'))->toBe($row['items'])->toBe(25);
+    $items->assertSee('10 + 5 + 8 + 2 = ', false);
+
+    // j: the average over the parts finalized, as the form has it.
+    $seconds = evaluationDetails($riley, '2026-09', 'j')->viewData('rows')->flatMap(fn (array $rfqRow) => $rfqRow['parts']->pluck('seconds'))->filter();
+    expect($seconds)->toHaveCount(2)
+        ->and(round(round($seconds->avg()) / 3600, 2))->toBe((new PerformanceReports)->procurementEvaluation($riley, '2026-09')['averageHours']);
+
+    evaluationDetails($riley, '2026-09', 'm')->assertSee('Wrong supplier')->assertDontSee('Check the freight');
+    evaluationDetails($riley, '2026-09', 'n')->assertSee('Sourcing time')->assertSee('2h');
+    evaluationDetails($riley, '2026-09', 'e')->assertSee('3.03%')->assertSee('data-evaluation-details="', false);
+    evaluationDetails($riley, '2026-09', 'o')->assertSee('−65');
+});
+
+it('opens the days behind the working days, the RFQs expected and the calls', function () {
+    ['riley' => $riley] = septemberKpiWork();
+    Setting::putHolidays(['2026-09-15' => 'Poya day']);
+
+    $days = evaluationDetails($riley, '2026-09', 'a')->assertSee('Poya day')->viewData('days');
+    expect($days)->toHaveCount(30)
+        ->and($days->where('kind', 'working'))->toHaveCount(21)
+        ->and($days->firstWhere('date', '2026-09-15')['kind'])->toBe('holiday')
+        ->and($days->firstWhere('date', '2026-09-05')['kind'])->toBe('off')
+        ->and($days->sum('rate'))->toBe(63)
+        ->and($days->sum('successful'))->toBe(15)
+        ->and($days->sum('unattended'))->toBe(3);
+
+    evaluationDetails($riley, '2026-09', 'b')->assertSee('21 days × 3')->assertSee('= 63 RFQs expected', false);
+    evaluationDetails($riley, '2026-09', 'g')->assertSee('15 successful supplier calls');
+
+    // A figure entered by hand says so, with what the system counted.
+    ProcurementEvaluation::record($riley->id, '2026-09', ['working_days' => 20, 'calls_per_day' => null, 'winning_quotations' => null, 'winning_rate' => null, 'unattended_calls' => null], userWithRole('Admin'));
+    evaluationDetails($riley, '2026-09', 'a')->assertSee('entered by hand')->assertSee('20 days')
+        ->assertViewHas('days', fn (Collection $calendar) => $calendar->where('kind', 'working')->count() === 21);
+});
+
+it('lets only those who see the reports open an evaluation\'s values, and puts each value\'s link on the form', function () {
+    ['riley' => $riley] = septemberKpiWork();
+    $admin = userWithRole('Admin');
+    $details = fn (array $query) => route('admin.reports.procurement-evaluation.details', $query);
+
+    test()->actingAs($admin)->get($details(['person' => $riley->id, 'month' => '2026-09', 'item' => 'z']))->assertNotFound();
+    test()->actingAs($admin)->get($details(['person' => $admin->id, 'month' => '2026-09', 'item' => 'c']))->assertNotFound();
+    test()->actingAs($admin)->get($details(['person' => $riley->id, 'month' => '2027-01', 'item' => 'c']))->assertNotFound();
+    test()->actingAs($admin)->get($details(['person' => $riley->id, 'item' => 'c']))->assertNotFound();
+    test()->actingAs($riley)->get($details(['person' => $riley->id, 'month' => '2026-09', 'item' => 'c']))->assertForbidden();
+
+    $form = test()->actingAs($admin)->get(route('admin.reports.procurement-evaluation', ['person' => $riley->id, 'month' => '2026-09']))->assertOk()
+        ->assertSee('evaluationDetailsModal', false);
+    expect(substr_count($form->getContent(), 'data-evaluation-details="'))->toBe(15);
 });

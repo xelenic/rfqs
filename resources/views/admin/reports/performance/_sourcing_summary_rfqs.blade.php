@@ -33,24 +33,6 @@
         $isToday => 'Still with '.($person === null ? 'them' : $person->name).' now',
         default => 'At the end of '.$dayLabel($rfqs['asOf']),
     };
-
-    // Where a part is now: [label, tone] — the RFQ's own status once it's
-    // closed or stopped as a whole, else the part's.
-    $statusNow = function (\App\Models\Rfq $rfq, array $part): array {
-        $pivot = $rfq->assigneeForPart($part['part'])?->pivot;
-        $stopped = fn (string $status) => $part['customerNow'] ? [$status.' · waiting for customer', 'orange'] : [$status, 'secondary'];
-
-        return match (true) {
-            $rfq->isClosed() => ['Closed', 'success'],
-            $rfq->status !== 'Pending' => $stopped($rfq->status),
-            $pivot === null => ['No longer assigned', 'secondary'],
-            $pivot->isStopped() => $stopped($pivot->status),
-            $pivot->finalized_at !== null => $pivot->stageAfterFinalize(),
-            $pivot->isRejectedBySourcing() => ['Rejected to Data Entry', 'danger'],
-            $pivot->isAwaitingFinalize() => ['Waiting to finalize', 'primary'],
-            default => [$pivot->progressLabel(), 'info'],
-        };
-    };
 @endphp
 
 <div class="summary-rfqs" data-breakdown-title="{{ $title }}" data-summary-rfqs-list="{{ $list }}">
@@ -100,7 +82,6 @@
                 {{-- One body an RFQ, a line for each of its parts in the figure. --}}
                 <tbody data-summary-rfq="{{ $rfq->rfq_number }}">
                     @foreach ($row['parts'] as $part)
-                        @php [$nowLabel, $nowTone] = $statusNow($rfq, $part); @endphp
                         <tr>
                             @if ($loop->first)
                                 <td rowspan="{{ $span }}">
@@ -133,7 +114,7 @@
                                 <td class="text-nowrap">{{ $rfq->isSplit() ? 'P'.$part['part'].' of P'.$rfq->splitTotal() : '—' }}</td>
                             @endif
                             <td class="text-nowrap">{{ $part['at']->toBusinessTimezone()->format('M d, Y g:i A') }}</td>
-                            <td><span class="badge badge-soft-{{ $nowTone }}">{{ $nowLabel }}</span></td>
+                            <td>@include('admin.reports.performance._rfq_status_now', ['rfq' => $rfq, 'part' => $part['part'], 'customerNow' => $part['customerNow']])</td>
                         </tr>
                     @endforeach
                 </tbody>

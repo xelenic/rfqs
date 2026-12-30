@@ -8567,7 +8567,16 @@ tr.is-deactivated > td:not(:last-child) {
   font-weight: 700;
 }
 
+/* A value opens what's behind it (#evaluationDetailsModal); printed, it's just the value. */
+.evaluation-value-link {
+  font-weight: inherit;
+}
+
 @media print {
+  .evaluation-value-link {
+    text-decoration: none;
+  }
+
   .evaluation-form {
     border: 0;
     box-shadow: none;

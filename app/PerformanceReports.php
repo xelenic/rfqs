@@ -955,21 +955,12 @@ class PerformanceReports
             ->get()
             ->keyBy('user_id');
 
-        $rejected = DB::table('rfq_returns')
-            ->whereIn('user_id', $ids)
-            ->where('target_stage', 'sourcing')
-            ->where('is_return', false)
-            ->whereBetween('created_at', [$from, $until])
-            ->get(['user_id', 'rfq_id'])
+        $rejected = $this->sourcingRejections($ids, $from, $until)
             ->groupBy('user_id')
             ->map(fn (Collection $returns) => $returns->pluck('rfq_id')->unique()->count());
 
-        $won = DB::table('rfq_user')
-            ->whereBetween('gm_approved_at', [$from, $until])
-            ->whereNotNull('finalized_at')
-            ->where(fn (Builder $query) => $query->whereIn('finalized_by', $ids)->orWhere(fn (Builder $holder) => $holder->whereNull('finalized_by')->whereIn('user_id', $ids)))
-            ->get(['rfq_id', 'user_id', 'finalized_by'])
-            ->groupBy(fn (object $part) => (int) ($part->finalized_by ?? $part->user_id))
+        $won = $this->wonParts($ids, $from, $until)
+            ->groupBy('user_id')
             ->map(fn (Collection $parts) => $parts->pluck('rfq_id')->unique()->count());
 
         $overdue = $this->overdueRfqs($ids, $start, $end);
@@ -1100,6 +1091,175 @@ class PerformanceReports
     }
 
     /**
+     * The rejections back to Sourcing of $ids' parts from $from to $until:
+     * a reviewer's Reject (rfq_returns to 'sourcing'), not a Return for
+     * changes — the Sourcing KPI's Col I, the evaluation's item m. Oldest
+     * first.
+     *
+     * @param  array<int, int>  $ids
+     * @return Collection<int, object{user_id: int, rfq_id: int, part_number: int, created_at: string, returned_by: ?int, from_stage: string, reason: ?string}>
+     */
+    private function sourcingRejections(array $ids, CarbonInterface $from, CarbonInterface $until): Collection
+    {
+        return DB::table('rfq_returns')
+            ->whereIn('user_id', $ids)
+            ->where('target_stage', 'sourcing')
+            ->where('is_return', false)
+            ->whereBetween('created_at', [$from, $until])
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get(['user_id', 'rfq_id', 'part_number', 'created_at', 'returned_by', 'from_stage', 'reason'])
+            ->map(function (object $rejection) {
+                $rejection->user_id = (int) $rejection->user_id;
+                $rejection->rfq_id = (int) $rejection->rfq_id;
+                $rejection->part_number = (int) $rejection->part_number;
+
+                return $rejection;
+            });
+    }
+
+    /**
+     * The parts $ids finalized that the General Manager approved from $from
+     * to $until — what counts as won (the Sourcing KPI's Col L, the
+     * evaluation's item h). user_id is whoever finalized it (its holder when
+     * that wasn't recorded).
+     *
+     * @param  array<int, int>  $ids
+     * @return Collection<int, array{user_id: int, rfq_id: int, part: int, approved_at: CarbonImmutable, finalized_at: CarbonImmutable}>
+     */
+    private function wonParts(array $ids, CarbonInterface $from, CarbonInterface $until): Collection
+    {
+        $zone = config('app.timezone');
+
+        return DB::table('rfq_user')
+            ->whereBetween('gm_approved_at', [$from, $until])
+            ->whereNotNull('finalized_at')
+            ->where(fn (Builder $query) => $query->whereIn('finalized_by', $ids)->orWhere(fn (Builder $holder) => $holder->whereNull('finalized_by')->whereIn('user_id', $ids)))
+            ->get(['rfq_id', 'part_number', 'user_id', 'finalized_by', 'gm_approved_at', 'finalized_at'])
+            ->map(fn (object $part) => [
+                'user_id' => (int) ($part->finalized_by ?? $part->user_id),
+                'rfq_id' => (int) $part->rfq_id,
+                'part' => (int) $part->part_number,
+                'approved_at' => CarbonImmutable::parse($part->gm_approved_at, $zone),
+                'finalized_at' => CarbonImmutable::parse($part->finalized_at, $zone),
+            ]);
+    }
+
+    /**
+     * What's behind each value of $person's Procurement Evaluation for $month
+     * ("Y-m") — the popup opened by clicking it, since 2026-12-30 at the
+     * user's request. Counted exactly as sourcingKpi() counts the form's
+     * values, so each list adds up to its value:
+     *
+     * - days: each day of the month so far (kpiDays()'s calendar) — whether
+     *   it was one of their working days and, if not, why; what it expected
+     *   (item b); and the successful and unattended calls they entered for
+     *   it (g, k). Items a, b, g and k.
+     * - parts: each of their parts with something in the month — received
+     *   (c, l: receipts()), finalized (d, with its working time from
+     *   receiving it: j), approved by the General Manager (h: wonParts()),
+     *   over Sourcing's target (n: overdueParts()), rejected back to them
+     *   (m: sourcingRejections()) — and whether it's waiting for the
+     *   customer's clarification now.
+     * - rfqs: those parts' RFQs, keyed by id, with their parts' holders.
+     *
+     * @return array{days: Collection<int, array<string, mixed>>, parts: Collection<int, array<string, mixed>>, rfqs: Collection<int, Rfq>}
+     */
+    public function procurementEvaluationDetails(User $person, string $month): array
+    {
+        $zone = Setting::timezone();
+        $appZone = config('app.timezone');
+        $start = CarbonImmutable::parse("{$month}-01", $zone)->startOfMonth();
+        $end = $start->endOfMonth();
+        $lastDay = min($end->toDateString(), Setting::today());
+        [$from, $until] = [$start->setTimezone($appZone), $end->setTimezone($appZone)];
+        $id = $person->id;
+
+        $calls = SourcingDayFigure::query()
+            ->where('user_id', $id)
+            ->whereBetween('day', [$start->toDateString(), $end->toDateString()])
+            ->get()
+            ->keyBy(fn (SourcingDayFigure $figure) => substr((string) $figure->getRawOriginal('day'), 0, 10));
+
+        // Every day of the month so far, and any later day with calls entered.
+        $days = collect($this->kpiDays($person, $start->toDateString(), $lastDay, Setting::holidays())['calendar'])
+            ->keyBy('date')
+            ->union($calls->keys()->mapWithKeys(fn (string $day) => [$day => ['date' => $day, 'kind' => 'later', 'holiday' => null, 'tier' => null, 'rate' => null]]))
+            ->sortKeys()
+            ->map(fn (array $day) => $day + [
+                'successful' => $calls->get($day['date'])?->successful_calls,
+                'unattended' => $calls->get($day['date'])?->unattended_calls,
+            ])
+            ->values();
+
+        $parts = $this->ownSourcingParts($person);
+        $receipts = $this->receipts([$id], $parts)->filter(fn (array $receipt) => $receipt['user_id'] === $id);
+        $lines = [];
+        $line = function (int $rfqId, int $part) use (&$lines): string {
+            $key = "{$rfqId}|{$part}";
+            $lines[$key] ??= [
+                'rfq_id' => $rfqId, 'part' => $part, 'receivedAt' => null, 'received' => null, 'finalizedAt' => null, 'finalized' => null,
+                'seconds' => null, 'won' => null, 'overdue' => null, 'rejections' => [], 'customerNow' => false,
+            ];
+
+            return $key;
+        };
+
+        foreach ($receipts as $receipt) {
+            $key = $line($receipt['rfq_id'], $receipt['part']);
+            $lines[$key]['receivedAt'] = $receipt['at'];
+            $lines[$key]['received'] = $receipt['at']->between($start, $end) ? $receipt['at'] : null;
+        }
+
+        foreach ($parts as $part) {
+            if ($part->finalized_at === null || (int) ($part->finalized_by ?? $part->user_id) !== $id || ! $part->finalized_at->between($start, $end)) {
+                continue;
+            }
+
+            $key = $line((int) $part->rfq_id, $part->part_number);
+            $received = $receipts->get("{$part->rfq_id}|{$part->part_number}|{$id}")['at'] ?? $part->assigned_at;
+            $lines[$key]['receivedAt'] ??= $received;
+            $lines[$key]['finalizedAt'] = $part->finalized_at;
+            $lines[$key]['finalized'] = $part->finalized_at;
+            $lines[$key]['seconds'] = Setting::workingSecondsBetween(min($received, $part->finalized_at), $part->finalized_at, $id);
+        }
+
+        foreach ($this->wonParts([$id], $from, $until) as $won) {
+            $key = $line($won['rfq_id'], $won['part']);
+            $lines[$key]['won'] = $won['approved_at'];
+            $lines[$key]['finalizedAt'] = $won['finalized_at'];
+        }
+
+        foreach ($this->overdueParts([$id], $start, $end) as $overdue) {
+            $lines[$line($overdue['rfq_id'], $overdue['part'])]['overdue'] = $overdue;
+        }
+
+        $rejections = $this->sourcingRejections([$id], $from, $until);
+        $rejectedBy = User::query()->whereKey($rejections->pluck('returned_by')->filter()->unique()->all())->get()->keyBy('id');
+
+        foreach ($rejections as $rejection) {
+            $lines[$line($rejection->rfq_id, $rejection->part_number)]['rejections'][] = [
+                'at' => CarbonImmutable::parse($rejection->created_at, $appZone),
+                'by' => $rejectedBy->get((int) $rejection->returned_by),
+                'from' => $rejection->from_stage,
+                'reason' => $rejection->reason,
+            ];
+        }
+
+        $rfqIds = collect($lines)->pluck('rfq_id')->unique()->values()->all();
+        $events = $this->stopEvents($rfqIds);
+        $now = now();
+
+        return [
+            'days' => $days,
+            'parts' => collect($lines)
+                ->map(fn (array $part) => ['customerNow' => $this->stateAt($events[$part['rfq_id']] ?? [], $part['part'], $now) === 'customer'] + $part)
+                ->values(),
+            'rfqs' => Rfq::query()->with('assignees')->whereKey($rfqIds)->get()->keyBy('id'),
+        ];
+    }
+
+    /**
      * $person's working days from $monthStart to $lastDay ("Y-m-d") — on or
      * after the day they joined, before they were deactivated — and the RFQs
      * expected of them over those days (sourcingKpi(), Cols A and B). Each
@@ -1110,10 +1270,14 @@ class PerformanceReports
      * Setting::kpiPermanentRate() instead, whatever their tier.
      *
      * segments: how expected adds up — the days at each rate, in the order
-     * they came (the Procurement Evaluation's item b).
+     * they came (the Procurement Evaluation's item b). calendar: every day
+     * from $monthStart to $lastDay — kind is working, holiday (a company
+     * holiday), off (not in their working week), leave (a full-day leave HR
+     * approved), before (they hadn't joined) or after (deactivated) — with
+     * a working day's tier and rate (procurementEvaluationDetails()).
      *
      * @param  array<string, string>  $holidays  Setting::holidays()
-     * @return array{days: int, expected: int, segments: array<int, array{label: string, rate: int, days: int}>}
+     * @return array{days: int, expected: int, segments: array<int, array{label: string, rate: int, days: int}>, calendar: array<int, array{date: string, kind: string, holiday: ?string, tier: ?string, rate: ?int}>}
      */
     private function kpiDays(User $person, string $monthStart, string $lastDay, array $holidays): array
     {
@@ -1141,21 +1305,34 @@ class PerformanceReports
         $days = 0;
         $expected = 0;
         $segments = [];
+        $calendar = [];
 
-        for ($day = CarbonImmutable::parse($from); $day->toDateString() <= $until; $day = $day->addDay()) {
-            if (! $isWorkingDay($day)) {
-                continue;
+        for ($day = CarbonImmutable::parse($monthStart); $day->toDateString() <= $lastDay; $day = $day->addDay()) {
+            $date = $day->toDateString();
+            $entry = ['date' => $date, 'kind' => 'working', 'holiday' => $holidays[$date] ?? null, 'tier' => null, 'rate' => null];
+            $entry['kind'] = match (true) {
+                $date < $from => 'before',
+                $date > $until => 'after',
+                array_key_exists($date, $holidays) => 'holiday',
+                ! $this->isInWorkingWeek($date, $person) => 'off',
+                $this->isOnLeave($date, $person) => 'leave',
+                default => 'working',
+            };
+
+            if ($entry['kind'] === 'working') {
+                $days++;
+                $tenure += $joined === null ? 0 : 1;
+                [$label, $rate] = $this->kpiTier($joined === null ? null : $tenure, $permanent !== null && $date >= $permanent);
+                $expected += $rate;
+                $segments[$label] ??= ['label' => $label, 'rate' => $rate, 'days' => 0];
+                $segments[$label]['days']++;
+                [$entry['tier'], $entry['rate']] = [$label, $rate];
             }
 
-            $days++;
-            $tenure += $joined === null ? 0 : 1;
-            [$label, $rate] = $this->kpiTier($joined === null ? null : $tenure, $permanent !== null && $day->toDateString() >= $permanent);
-            $expected += $rate;
-            $segments[$label] ??= ['label' => $label, 'rate' => $rate, 'days' => 0];
-            $segments[$label]['days']++;
+            $calendar[] = $entry;
         }
 
-        return ['days' => $days, 'expected' => $expected, 'segments' => array_values($segments)];
+        return ['days' => $days, 'expected' => $expected, 'segments' => array_values($segments), 'calendar' => $calendar];
     }
 
     /**
@@ -1215,7 +1392,7 @@ class PerformanceReports
      * Sourcing member's daily report (sourcingDayReport()) both count this.
      *
      * @param  array<int, int>  $ids
-     * @return Collection<int, array{rfq_id: int, user_id: int, at: CarbonInterface}>
+     * @return Collection<int, array{rfq_id: int, part: int, user_id: int, at: CarbonInterface, open: bool, seconds: int, target: int}>
      */
     private function overdueParts(array $ids, CarbonImmutable $start, CarbonImmutable $end): Collection
     {
@@ -1244,13 +1421,17 @@ class PerformanceReports
         $book = Attendance::book($parts->flatten()->pluck('worked_by')->unique()->values());
 
         return $parts
-            ->filter(fn (Collection $stretches) => $stretches->first()->rfq !== null
-                && $stretches->sum(fn (RfqStep $stretch) => $stretch->secondsExcludingAbsence($book, $now)) > $stretches->first()->rfq->sourcingTargetSeconds())
+            ->filter(fn (Collection $stretches) => $stretches->first()->rfq !== null)
             ->map(fn (Collection $stretches) => [
                 'rfq_id' => (int) $stretches->first()->rfq_id,
+                'part' => (int) $stretches->first()->part_number,
                 'user_id' => (int) $stretches->first()->assignee_id,
                 'at' => $stretches->last()->ended_at ?? $now,
+                'open' => $stretches->last()->ended_at === null,
+                'seconds' => (int) $stretches->sum(fn (RfqStep $stretch) => $stretch->secondsExcludingAbsence($book, $now)),
+                'target' => (int) $stretches->first()->rfq->sourcingTargetSeconds(),
             ])
+            ->filter(fn (array $part) => $part['seconds'] > $part['target'])
             ->values();
     }
 
@@ -2086,8 +2267,16 @@ class PerformanceReports
      */
     private function isWorkingDay(string $day, User $person): bool
     {
-        return (bool) (Setting::weekOn($day, $person->id)[strtolower(CarbonImmutable::parse($day)->format('l'))]['working'] ?? false)
-            && ! $this->isOnLeave($day, $person);
+        return $this->isInWorkingWeek($day, $person) && ! $this->isOnLeave($day, $person);
+    }
+
+    /**
+     * Whether $day ("Y-m-d") is a working day of $person's week
+     * (Setting::weekOn()), leave aside.
+     */
+    private function isInWorkingWeek(string $day, User $person): bool
+    {
+        return (bool) (Setting::weekOn($day, $person->id)[strtolower(CarbonImmutable::parse($day)->format('l'))]['working'] ?? false);
     }
 
     /**
