@@ -497,6 +497,67 @@ class PerformanceReportController extends Controller
     }
 
     /**
+     * Gives a Sourcing member's Procurement Evaluation for a month its PE No.
+     * by hand — with reports.evaluation-figures, since 2026-12-30 at the
+     * user's request. Left blank, the form's own comes back
+     * (ProcurementEvaluation::defaultNumber()). No two evaluations share one:
+     * not another's given number, nor another's own.
+     */
+    public function updateProcurementEvaluationNumber(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->canEditEvaluationFigures(), 403, 'Your role can\'t change the evaluation\'s number.');
+
+        [, $thisMonth] = $this->month($request);
+        $request->merge(['number' => is_string($request->input('number')) ? trim($request->input('number')) : $request->input('number')]);
+
+        $validated = $request->validateWithBag('evaluationNumber', [
+            'person' => ['required', 'integer', Rule::in(PerformanceReports::people('Sourcing')->pluck('id'))],
+            'month' => ['required', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/', function (string $attribute, mixed $value, Closure $fail) use ($thisMonth): void {
+                if ($value > $thisMonth) {
+                    $fail('Pick this month or an earlier one.');
+                }
+            }],
+            'number' => ['nullable', 'string', 'max:'.ProcurementEvaluation::NUMBER_LENGTH, 'regex:/^[A-Za-z0-9][A-Za-z0-9\-\/_. ]*$/'],
+        ], [
+            'person.in' => 'Pick someone in Sourcing.',
+            'month.regex' => 'Pick a month.',
+            'number.max' => 'Keep the PE No. to '.ProcurementEvaluation::NUMBER_LENGTH.' characters.',
+            'number.regex' => 'Use letters, numbers, spaces and - / _ . only.',
+        ]);
+
+        $person = (int) $validated['person'];
+        $month = $validated['month'];
+        $number = $validated['number'] ?? null;
+
+        // The form's own number for this evaluation is the same as leaving it blank.
+        if ($number !== null && strcasecmp($number, ProcurementEvaluation::defaultNumber($person, $month)) === 0) {
+            $number = null;
+        }
+
+        if ($number !== null) {
+            $isTaken = ProcurementEvaluation::query()
+                ->where('number', $number)
+                ->where(fn (Builder $other) => $other->where('user_id', '!=', $person)->orWhere('month', '!=', $month))
+                ->exists();
+
+            if ($isTaken) {
+                return back()->withInput()->withErrors(['number' => 'Another evaluation has that PE No. already.'], 'evaluationNumber');
+            }
+
+            // This one's own was made blank above, so this pattern is another's own.
+            if (preg_match('/^PE-\d{6}-\d{4}$/i', $number) === 1) {
+                return back()->withInput()->withErrors(['number' => 'That\'s the PE No. the form gives another evaluation. Pick a different one.'], 'evaluationNumber');
+            }
+        }
+
+        ProcurementEvaluation::recordNumber($person, $month, $number, $request->user());
+
+        return redirect()
+            ->route('admin.reports.procurement-evaluation', ['person' => $person, 'month' => $month])
+            ->with('status', $number === null ? 'The evaluation has its own PE No. again.' : "Saved — the evaluation's PE No. is {$number}.");
+    }
+
+    /**
      * The Sourcing KPI workbook's rows (sourcingKpiExport()): codes, headings,
      * a row a person from row 3, and the total.
      *

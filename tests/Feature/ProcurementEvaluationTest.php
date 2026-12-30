@@ -284,6 +284,51 @@ it('lets only those with the permission enter figures, for someone in Sourcing a
     $put($hr, ['working_days' => 20])->assertForbidden();
 });
 
+it('lets the PE No. be given by hand, each only once, and blank brings the form\'s own back', function () {
+    $riley = septemberEvaluationWork();
+    $sam = evaluationMember('Sam Rivera');
+    $ops = userWithRole('HBDs Operations');
+    $own = fn (User $person, string $month = '2026-09') => 'PE-'.str_replace('-', '', $month).'-'.str_pad((string) $person->id, 4, '0', STR_PAD_LEFT);
+    $put = fn (User $by, User $for, ?string $number, string $month = '2026-09') => test()->actingAs($by)
+        ->put(route('admin.reports.procurement-evaluation.number'), ['person' => $for->id, 'month' => $month, 'number' => $number]);
+
+    $put($riley, $riley, 'PE-0001/2026')->assertForbidden();
+
+    $put($ops, $riley, '  PE-0001/2026 ')->assertSessionHasNoErrors()->assertRedirect(route('admin.reports.procurement-evaluation', ['person' => $riley->id, 'month' => '2026-09']));
+    $evaluation = evaluationOf($riley, '2026-09');
+    expect([$evaluation['number'], $evaluation['numberGiven'], $evaluation['defaultNumber']])->toBe(['PE-0001/2026', true, $own($riley)])
+        // A number isn't a figure: nothing's entered in the system's place.
+        ->and($evaluation['row']['entered'])->toBe([]);
+    test()->actingAs($ops)->get(route('admin.reports.procurement-evaluation', ['person' => $riley->id, 'month' => '2026-09']))
+        ->assertSeeText('PE-0001/2026')
+        ->assertSee('id="evaluationNumberForm"', false);
+
+    // Each only once: not another's given number, nor the form's own for another evaluation.
+    $put($ops, $sam, 'PE-0001/2026')->assertSessionHasErrorsIn('evaluationNumber', ['number']);
+    $put($ops, $sam, $own($riley))->assertSessionHasErrorsIn('evaluationNumber', ['number']);
+    $put($ops, $riley, 'PE-0001/2026', '2026-10')->assertSessionHasErrorsIn('evaluationNumber', ['number']);
+    $put($ops, $sam, 'PE <script>')->assertSessionHasErrorsIn('evaluationNumber', ['number']);
+    $put($ops, $sam, str_repeat('A', 41))->assertSessionHasErrorsIn('evaluationNumber', ['number']);
+    $put($ops, $sam, 'PE-1', '2027-01')->assertSessionHasErrorsIn('evaluationNumber', ['month']);
+    expect(evaluationOf($sam, '2026-09')['number'])->toBe($own($sam));
+
+    // Figures entered stay when the number goes back to the form's own; with neither, nothing's kept.
+    ProcurementEvaluation::record($riley->id, '2026-09', ['working_days' => 21], $ops);
+    $put($ops, $riley, $own($riley))->assertSessionHasNoErrors();
+    expect(ProcurementEvaluation::query()->sole()->only(['number', 'working_days']))->toBe(['number' => null, 'working_days' => 21])
+        ->and(evaluationOf($riley, '2026-09')['numberGiven'])->toBeFalse();
+
+    $put($ops, $sam, 'Q4-SR-17')->assertSessionHasNoErrors();
+    $put($ops, $sam, '')->assertSessionHasNoErrors();
+    expect(ProcurementEvaluation::query()->where('user_id', $sam->id)->exists())->toBeFalse()
+        ->and(evaluationOf($sam, '2026-09')['number'])->toBe($own($sam));
+
+    // Those who can't change it don't see the box.
+    Role::findByName('HR Executive')->revokePermissionTo('reports.evaluation-figures');
+    test()->actingAs(userWithRole('HR Executive'))->get(route('admin.reports.procurement-evaluation', ['person' => $riley->id, 'month' => '2026-09']))
+        ->assertOk()->assertDontSee('id="evaluationNumberForm"', false);
+});
+
 // ---- The ratings ------------------------------------------------------------------
 
 it('rates each item as the form\'s rating structure does', function (string $measure, float $figure, int $level) {

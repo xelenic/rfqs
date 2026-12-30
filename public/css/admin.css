@@ -8427,6 +8427,25 @@ tr.is-deactivated > td:not(:last-child) {
   font-weight: 700;
 }
 
+/* The PE No. given by hand: its pencil, and the box under it. */
+.evaluation-number-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.evaluation-number-edit {
+  font-size: 0.85rem;
+  line-height: 1;
+  vertical-align: baseline;
+}
+
+.evaluation-number-form {
+  width: 19rem;
+  max-width: 100%;
+  margin-top: 0.5rem;
+}
+
 .evaluation-section {
   margin: 1.5rem 0 0.75rem;
   padding-bottom: 0.4rem;

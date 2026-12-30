@@ -60,9 +60,15 @@ class ProcurementEvaluation extends Model
         'o' => 'Target Exceeded RFQs',
     ];
 
+    /**
+     * The longest PE No. that can be given.
+     */
+    public const NUMBER_LENGTH = 40;
+
     protected $fillable = [
         'user_id',
         'month',
+        'number',
         'working_days',
         'calls_per_day',
         'winning_quotations',
@@ -87,16 +93,40 @@ class ProcurementEvaluation extends Model
 
     /**
      * Sets $userId's figures for $month, as $by. A month left with nothing
-     * but blanks isn't kept.
+     * but blanks — no figure, no PE No. — isn't kept.
      *
      * @param  array<string, int|float|null>  $figures  FIGURES' columns
      */
     public static function record(int $userId, string $month, array $figures, User $by): void
     {
-        $row = static::query()->firstOrNew(['user_id' => $userId, 'month' => $month])
-            ->fill(array_intersect_key($figures, self::FIGURES));
+        static::keep(static::query()->firstOrNew(['user_id' => $userId, 'month' => $month])
+            ->fill(array_intersect_key($figures, self::FIGURES)), $by);
+    }
 
-        if ($row->hasFigures()) {
+    /**
+     * Gives $userId's evaluation for $month the PE No. $number, as $by — or,
+     * with null, the form's own back (defaultNumber()).
+     */
+    public static function recordNumber(int $userId, string $month, ?string $number, User $by): void
+    {
+        static::keep(static::query()->firstOrNew(['user_id' => $userId, 'month' => $month])->fill(['number' => $number]), $by);
+    }
+
+    /**
+     * The PE No. the form gives $userId's evaluation for $month ("Y-m") when
+     * none was given by hand: PE-YYYYMM-person, the person's id to four places.
+     */
+    public static function defaultNumber(int $userId, string $month): string
+    {
+        return 'PE-'.str_replace('-', '', $month).'-'.str_pad((string) $userId, 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Saves $row as $by, or lets it go when nothing's left in it.
+     */
+    private static function keep(self $row, User $by): void
+    {
+        if ($row->hasFigures() || $row->number !== null) {
             $row->updated_by = $by->id;
             $row->save();
         } elseif ($row->exists) {

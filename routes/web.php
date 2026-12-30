@@ -108,6 +108,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::get('reports/procurement-evaluation', [PerformanceReportController::class, 'procurementEvaluation'])->name('reports.procurement-evaluation');
     Route::get('reports/procurement-evaluation/details', [PerformanceReportController::class, 'procurementEvaluationDetails'])->name('reports.procurement-evaluation.details');
     Route::put('reports/procurement-evaluation', [PerformanceReportController::class, 'updateProcurementEvaluation'])->name('reports.procurement-evaluation.update');
+    Route::put('reports/procurement-evaluation/number', [PerformanceReportController::class, 'updateProcurementEvaluationNumber'])->name('reports.procurement-evaluation.number');
     Route::get('reports/marketing', [PerformanceReportController::class, 'marketing'])->name('reports.marketing');
     Route::get('reports/gm-rejections', [PerformanceReportController::class, 'gmRejections'])->name('reports.gm-rejections');
     Route::get('reports/gm-operations-idle', [PerformanceReportController::class, 'gmOperationsIdle'])->name('reports.gm-operations-idle');

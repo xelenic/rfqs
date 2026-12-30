@@ -1062,11 +1062,12 @@ class PerformanceReports
      * Procurement Evaluation Report (2026-12-24): their Sourcing KPI row
      * (sourcingKpi(), with what was entered by hand in place of what was
      * counted), the average completion time in hours (item j), the form's
-     * number, and the ratings of items e, f, g, i and j (EvaluationRatings) —
+     * number — given by hand (numberGiven), else its own (defaultNumber) —
+     * and the ratings of items e, f, g, i and j (EvaluationRatings) —
      * null where there's nothing to rate: no RFQs expected, received or
      * completed, no working days, or no part finalized.
      *
-     * @return array{row: array<string, mixed>, lastDay: string, averageHours: float|null, number: string, ratings: array<string, int|null>}
+     * @return array{row: array<string, mixed>, lastDay: string, averageHours: float|null, number: string, defaultNumber: string, numberGiven: bool, ratings: array<string, int|null>}
      */
     public function procurementEvaluation(User $person, string $month): array
     {
@@ -1074,12 +1075,15 @@ class PerformanceReports
         $row = $report['rows']->first();
         $hours = $row['average'] === null ? null : $row['average'] / 3600;
         $isEntered = fn (string $key) => in_array($key, $row['entered'], true);
+        $givenNumber = ProcurementEvaluation::query()->where('user_id', $person->id)->where('month', $month)->value('number');
 
         return [
             'row' => $row,
             'lastDay' => $report['lastDay'],
             'averageHours' => $hours === null ? null : round($hours, 2),
-            'number' => 'PE-'.str_replace('-', '', $month).'-'.str_pad((string) $person->id, 4, '0', STR_PAD_LEFT),
+            'number' => $givenNumber ?? ProcurementEvaluation::defaultNumber($person->id, $month),
+            'defaultNumber' => ProcurementEvaluation::defaultNumber($person->id, $month),
+            'numberGiven' => $givenNumber !== null,
             'ratings' => [
                 'rateOfExpected' => $row['expected'] === 0 ? null : EvaluationRatings::completedRate($row['rateOfExpected']),
                 'rateOfReceived' => $row['received'] === 0 ? null : EvaluationRatings::completedRate($row['rateOfReceived']),

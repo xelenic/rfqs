@@ -6,7 +6,8 @@
     rating (App\EvaluationRatings), the rating structure, the sign-off
     (Setting::evaluationSignOff()) and the notes on item b. The figures the
     form asks to enter by hand (a, g, h, i, k: App\Models\ProcurementEvaluation)
-    are entered in the card above it, with reports.evaluation-figures.
+    are entered in the card above it, with reports.evaluation-figures, as
+    can the PE No. (its pencil; blank for the form's own).
     Clicking a value opens what's behind it — the days or the RFQs — in
     #evaluationDetailsModal (_evaluation_details).
 
@@ -173,7 +174,39 @@
                         <h2 class="evaluation-title">Procurement Evaluation Report</h2>
                         <div class="text-muted-soft">Procurement Department — Monthly Performance Evaluation Form</div>
                     </div>
-                    <div class="evaluation-number"><span>PE No.:</span> {{ $evaluation['number'] }}</div>
+                    @php
+                        $canEditNumber = auth()->user()->canEditEvaluationFigures();
+                        $numberFailed = $errors->getBag('evaluationNumber')->any();
+                    @endphp
+                    <div class="evaluation-number-wrap">
+                        <div class="evaluation-number" data-evaluation-number>
+                            <span>PE No.:</span> {{ $evaluation['number'] }}
+                            @if ($canEditNumber)
+                                <button type="button" class="btn btn-link p-0 ms-1 evaluation-number-edit report-save" title="Change the PE No."
+                                        data-bs-toggle="collapse" data-bs-target="#evaluationNumberForm" aria-controls="evaluationNumberForm" aria-expanded="{{ $numberFailed ? 'true' : 'false' }}"><i class="bi bi-pencil"></i></button>
+                            @endif
+                        </div>
+                        @if ($canEditNumber)
+                            <form method="POST" action="{{ route('admin.reports.procurement-evaluation.number') }}" id="evaluationNumberForm"
+                                  class="collapse report-save evaluation-number-form {{ $numberFailed ? 'show' : '' }}" novalidate>
+                                @csrf
+                                @method('PUT')
+                                <input type="hidden" name="person" value="{{ $person->id }}">
+                                <input type="hidden" name="month" value="{{ $month }}">
+                                <label for="evaluation-number" class="form-label small mb-1">PE No.</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="number" id="evaluation-number" maxlength="{{ \App\Models\ProcurementEvaluation::NUMBER_LENGTH }}"
+                                           class="form-control @error('number', 'evaluationNumber') is-invalid @enderror"
+                                           value="{{ $numberFailed ? old('number') : ($evaluation['numberGiven'] ? $evaluation['number'] : '') }}" placeholder="{{ $evaluation['defaultNumber'] }}">
+                                    <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Save</button>
+                                </div>
+                                @if ($numberFailed)
+                                    <div class="text-danger small mt-1">{{ $errors->getBag('evaluationNumber')->first() }}</div>
+                                @endif
+                                <div class="form-text">Leave it blank for the form's own: {{ $evaluation['defaultNumber'] }}.</div>
+                            </form>
+                        @endif
+                    </div>
                 </div>
 
                 <table class="table table-bordered evaluation-details">

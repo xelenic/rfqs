@@ -6,6 +6,7 @@ paths:
   - app/Models/Rfq.php
   - app/Models/PrivateMessage.php
   - app/Models/Setting.php
+  - app/Models/ProcurementEvaluation.php
 ---
 
 # Models
@@ -155,3 +156,6 @@ Since 2026-12-20, at the user's request, Finalize has Reject (_finalize_actions,
 - records an RfqReturn (from_stage finalize, target_stage data_entry), whose part_before.data_entry_completed_by is who made the error. Nothing is skipped between the two, so it never offers "Send back to".
 - marks the 'returned_to_data_entry' comment meta rejected => true (RfqComment::isDataEntryRejection()), so it reads "Rejected to Data Entry".
 rfq_returns.reason (every send-back since then; null before) keeps the reason even if the comment is deleted. The row is locked while it's sent back, so a double submit is recorded once. Covered by tests/Feature/RejectToDataEntryTest.php.
+
+## The evaluation's PE No. can be given by hand, each only once
+Since 2026-12-30, at the user's request, procurement_evaluations.number (unique, nullable) holds a PE No. given by hand on the form (pencil by PE No., reports.evaluation-figures, PUT reports/procurement-evaluation/number). Null means the form's own, ProcurementEvaluation::defaultNumber() (PE-YYYYMM-person id to 4 places); typing the evaluation's own number saves null. A number another evaluation was given, or another evaluation's own pattern PE-######-####, is refused. A row is kept while it has a figure or a number (keep()); the number isn't a figure, so entered() and the KPI ignore it.
