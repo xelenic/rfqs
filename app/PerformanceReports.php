@@ -3,6 +3,8 @@
 namespace App;
 
 use App\Models\Attendance;
+use App\Models\BdExpectedRfq;
+use App\Models\BdExpectedRfqVersion;
 use App\Models\ProcurementEvaluation;
 use App\Models\Rfq;
 use App\Models\RfqComment;
@@ -650,6 +652,91 @@ class PerformanceReports
             ->filter(fn (array $receipt) => $receipt['user_id'] === $person->id)
             ->map(fn (array $receipt) => ['rfq_id' => $receipt['rfq_id'], 'at' => $receipt['at']])
             ->values();
+    }
+
+    /**
+     * Business Development's productivity, month by month ("Y-m", months in
+     * Setting::timezone()) — since 2027-01-02, at the user's request: each
+     * of $people's expected RFQs for the month — the month's own count
+     * (BdExpectedRfq) if it was given one, else their usual count in effect
+     * then (BdExpectedRfqVersion); null with neither — against the RFQs
+     * they closed in it — status Completed, closed by
+     * them (bd_closed_by) with bd_closed_at in the month, whenever the RFQ
+     * was created: the RFQs closed count on their user page. achieved is
+     * closed as a share of expected, to two places — null when none is set,
+     * or it's 0; left is what's still to close, never below 0.
+     *
+     * @param  Collection<int, User>  $people
+     * @param  array<int, string>  $months
+     * @return array<int, array<string, array{expected: ?int, closed: int, achieved: ?float, left: ?int}>>
+     */
+    public function marketingProductivity(Collection $people, array $months): array
+    {
+        $ids = $people->pluck('id')->all();
+        $zone = Setting::timezone();
+        $appZone = config('app.timezone');
+        $sorted = collect($months)->sort()->values();
+        $start = CarbonImmutable::parse($sorted->first().'-01', $zone)->startOfMonth()->setTimezone($appZone);
+        $end = CarbonImmutable::parse($sorted->last().'-01', $zone)->endOfMonth()->setTimezone($appZone);
+
+        $closed = [];
+        DB::table('rfqs')
+            ->whereIn('bd_closed_by', $ids)
+            ->where('status', 'Completed')
+            ->whereBetween('bd_closed_at', [$start, $end])
+            ->get(['bd_closed_by', 'bd_closed_at'])
+            ->each(function (object $rfq) use (&$closed, $zone, $appZone): void {
+                $month = CarbonImmutable::parse($rfq->bd_closed_at, $appZone)->setTimezone($zone)->format('Y-m');
+                $closed[$rfq->bd_closed_by][$month] = ($closed[$rfq->bd_closed_by][$month] ?? 0) + 1;
+            });
+
+        $monthOnly = BdExpectedRfq::lookup($ids, $months);
+        $usual = BdExpectedRfqVersion::lookup($ids, $months);
+        $figures = [];
+
+        foreach ($ids as $id) {
+            foreach ($months as $month) {
+                $figures[$id][$month] = self::productivityOf($monthOnly[$id][$month] ?? $usual[$id][$month] ?? null, $closed[$id][$month] ?? 0);
+            }
+        }
+
+        return $figures;
+    }
+
+    /**
+     * Several people's productivity for a month added up
+     * (marketingProductivity()): every RFQ closed, and the expected counts
+     * set — null when nobody has one. achieved and left are of the people
+     * with an expected count only, so RFQs closed by someone with none set
+     * don't count towards anyone else's.
+     *
+     * @param  array<int, array{expected: ?int, closed: int, achieved: ?float, left: ?int}>  $figures
+     * @return array{expected: ?int, closed: int, achieved: ?float, left: ?int, closedOfExpected: int}
+     */
+    public static function productivityTotal(array $figures): array
+    {
+        $withExpected = array_filter($figures, fn (array $figure) => $figure['expected'] !== null);
+        $expected = $withExpected === [] ? null : array_sum(array_column($withExpected, 'expected'));
+        $closedOfExpected = array_sum(array_column($withExpected, 'closed'));
+
+        return ['closed' => array_sum(array_column($figures, 'closed'))]
+            + self::productivityOf($expected, $closedOfExpected)
+            + ['closedOfExpected' => $closedOfExpected];
+    }
+
+    /**
+     * One month's expected count against the RFQs closed.
+     *
+     * @return array{expected: ?int, closed: int, achieved: ?float, left: ?int}
+     */
+    private static function productivityOf(?int $expected, int $closed): array
+    {
+        return [
+            'expected' => $expected,
+            'closed' => $closed,
+            'achieved' => $expected ? round($closed / $expected * 100, 2) : null,
+            'left' => $expected === null ? null : max(0, $expected - $closed),
+        ];
     }
 
     /**

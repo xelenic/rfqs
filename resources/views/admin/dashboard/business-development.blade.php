@@ -71,6 +71,8 @@
         </div>
     </div>
 
+    @include('admin.dashboard._bd_productivity')
+
     @php
         $timezone = \App\Models\Setting::timezone();
         $todayDate = now($timezone)->toDateString();

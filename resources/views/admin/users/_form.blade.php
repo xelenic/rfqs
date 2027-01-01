@@ -66,6 +66,53 @@
         <div class="form-text">The day their probation ended and they were made permanent. Leave it blank while they're on probation.</div>
     </div>
 
+    {{-- A Sourcing member's expected RFQ count — the same figure as the
+         Expected RFQ count card on their page (SourcingExpectedRfq), shown
+         while Sourcing is ticked (admin.js, data-shown-for-roles). With
+         users.sourcing-setup (UserController::saveExpectedRfqs()). --}}
+    @can('users.sourcing-setup')
+        @php
+            $sourcingSlug = \App\Models\Role::slugFor('Sourcing');
+            $showsExpected = $showOld && $roles->whereIn('name', (array) old('roles', []))->where('slug', $sourcingSlug)->isNotEmpty();
+            $expectedOld = $showOld ? old('expected_rfqs') : null;
+            $expectedOld = $expectedOld === null || $expectedOld === '' ? null : (int) $expectedOld;
+        @endphp
+        <div @class(['col-md-6', 'd-none' => ! $showsExpected]) data-shown-for-roles="{{ $sourcingSlug }}">
+            <label for="{{ $idPrefix }}-expected_rfqs" class="form-label">Expected RFQs a working day <span class="text-muted-soft fw-normal">(optional)</span></label>
+            <select name="expected_rfqs" id="{{ $idPrefix }}-expected_rfqs" class="form-select @error('expected_rfqs', $idPrefix) is-invalid @enderror">
+                <option value="" @selected($expectedOld === null)>None</option>
+                @foreach (range(0, max(\App\Models\SourcingDayFigure::EXPECTED_RFQS_CHOICES, $expectedOld ?? 0)) as $count)
+                    <option value="{{ $count }}" @selected($expectedOld === $count)>{{ $count }}</option>
+                @endforeach
+            </select>
+            @error('expected_rfqs', $idPrefix)
+                <div class="invalid-feedback">{{ $message }}</div>
+            @enderror
+            <div class="form-text">For Sourcing: how many RFQs they're expected to hand in on a working day. The Sourcing Summary shows it for them. A change counts from today.</div>
+        </div>
+    @endcan
+
+    {{-- A Business Development person's usual expected RFQs a month — the
+         same figure as the Expected RFQs a month card on their page
+         (BdExpectedRfqVersion), shown while Business Development is ticked.
+         With reports.bd-expected-rfqs (UserController::saveBdExpectedRfqs()). --}}
+    @if (auth()->user()->canSetBdExpectedRfqs())
+        @php
+            $bdSlug = \App\Models\Role::slugFor('Business Development');
+            $showsMonthly = $showOld && $roles->whereIn('name', (array) old('roles', []))->where('slug', $bdSlug)->isNotEmpty();
+        @endphp
+        <div @class(['col-md-6', 'd-none' => ! $showsMonthly]) data-shown-for-roles="{{ $bdSlug }}">
+            <label for="{{ $idPrefix }}-bd_expected_rfqs" class="form-label">Expected RFQs a month <span class="text-muted-soft fw-normal">(optional)</span></label>
+            <input type="number" name="bd_expected_rfqs" id="{{ $idPrefix }}-bd_expected_rfqs" min="0" max="{{ \App\Models\BdExpectedRfq::MAX_EXPECTED }}" step="1" inputmode="numeric"
+                   value="{{ $showOld ? old('bd_expected_rfqs') : '' }}"
+                   class="form-control @error('bd_expected_rfqs', $idPrefix) is-invalid @enderror">
+            @error('bd_expected_rfqs', $idPrefix)
+                <div class="invalid-feedback">{{ $message }}</div>
+            @enderror
+            <div class="form-text">For Business Development: how many RFQs they're expected to close a month. It counts from this month on, every month, until it's changed.</div>
+        </div>
+    @endif
+
     @if ($mode === 'edit' && ! auth()->user()->can('users.set-password'))
         {{-- Only with users.set-password is someone's password set; anyone
              else sends a link (the envelope on the list). --}}

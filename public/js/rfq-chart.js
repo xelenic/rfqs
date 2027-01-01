@@ -4,6 +4,12 @@
 // (whose optional seriesLabels renames a series), and the table-view toggle:
 // the table is the chart's accessible twin, swapped in for it on request — or
 // left showing on its own if ECharts couldn't be loaded.
+//
+// A payload can also bring series of its own — series: [{ key, label, tone }],
+// tone being 'pending' (blue) or 'completed' (green), its values under its
+// key — with kind: 'bar' for side-by-side bars (Business Development's
+// Productivity card: Expected vs Closed, by month). A null value is a gap,
+// told in the tooltip as nullLabel; emptyText replaces the empty message.
 (function () {
     // Its colors come from the page's theme — admin.css's palette, light or
     // dark (Settings → Preferences) — read once, as the script loads; six-digit
@@ -43,10 +49,10 @@
         return { button: button, table: button ? document.getElementById(button.dataset.target) : null };
     }
 
-    function showEmpty(container) {
+    function showEmpty(container, text) {
         var empty = document.createElement('p');
         empty.className = 'text-muted-soft rfq-chart-empty mb-0';
-        empty.textContent = 'No RFQs were created in this period.';
+        empty.textContent = text || 'No RFQs were created in this period.';
         container.classList.add('is-plain');
         container.appendChild(empty);
     }
@@ -70,17 +76,26 @@
 
         // A page can rename a series through data.seriesLabels — e.g. the
         // finished one is "Closed" rather than "Completed" for Business Development.
-        var series = SERIES.map(function (definition) {
+        var definitions = Array.isArray(data.series)
+            ? data.series.map(function (item) {
+                var tone = SERIES.filter(function (definition) { return definition.key === item.tone; })[0] || SERIES[0];
+                return { key: item.key, label: item.label, color: tone.color };
+            })
+            : SERIES;
+        var series = definitions.map(function (definition) {
             var label = data.seriesLabels && data.seriesLabels[definition.key];
             return { key: definition.key, label: label || definition.label, color: definition.color, values: data[definition.key] || [] };
         });
+        var isBar = data.kind === 'bar';
 
         var labels = data.labels || [];
-        var everyValue = series.reduce(function (all, item) { return all.concat(item.values); }, []);
+        var everyValue = series
+            .reduce(function (all, item) { return all.concat(item.values); }, [])
+            .filter(function (value) { return typeof value === 'number'; }); // a null is a gap
         var total = everyValue.reduce(function (sum, value) { return sum + value; }, 0);
 
         if (!labels.length || total === 0) {
-            showEmpty(container);
+            showEmpty(container, data.emptyText);
             return;
         }
         if (typeof echarts === 'undefined') {
@@ -100,6 +115,22 @@
         };
         if (Math.max.apply(null, everyValue) < MIN_CEILING) yAxis.max = MIN_CEILING;
 
+        var tooltip = {
+            trigger: 'axis',
+            confine: true,
+            axisPointer: isBar ? { type: 'shadow' } : { type: 'line', lineStyle: { color: MUTED, width: 1 } },
+            backgroundColor: INK,
+            borderWidth: 0,
+            padding: [8, 12],
+            textStyle: { color: SURFACE, fontSize: 12 },
+            extraCssText: 'border-radius: 8px; box-shadow: 0 6px 18px rgba(16, 24, 40, 0.18);',
+        };
+        if (data.nullLabel) {
+            tooltip.valueFormatter = function (value) {
+                return value === null || value === undefined || value === '-' ? data.nullLabel : value;
+            };
+        }
+
         // A live refresh puts the chart back without playing its entrance again.
         var main = document.getElementById('live-main');
         var animate = !(main && main.classList.contains('is-live'));
@@ -117,33 +148,36 @@
                 top: 0,
                 left: 0,
                 icon: 'roundRect',
-                itemWidth: 14,
-                itemHeight: 4,
+                itemWidth: isBar ? 12 : 14,
+                itemHeight: isBar ? 12 : 4,
                 itemGap: 20,
                 textStyle: { color: INK, fontSize: 12, fontWeight: 600 },
                 inactiveColor: token('--rfq-tree-line-soft', '#c3cbdc'),
                 selected: switchedOff[container.id] || {},
             },
-            tooltip: {
-                trigger: 'axis',
-                confine: true,
-                axisPointer: { type: 'line', lineStyle: { color: MUTED, width: 1 } },
-                backgroundColor: INK,
-                borderWidth: 0,
-                padding: [8, 12],
-                textStyle: { color: SURFACE, fontSize: 12 },
-                extraCssText: 'border-radius: 8px; box-shadow: 0 6px 18px rgba(16, 24, 40, 0.18);',
-            },
+            tooltip: tooltip,
             xAxis: {
                 type: 'category',
                 data: labels,
-                boundaryGap: labels.length === 1, // a lone point sits in the middle
+                boundaryGap: isBar || labels.length === 1, // bars, and a lone point, sit in the middle
                 axisLine: { lineStyle: { color: HAIRLINE } },
                 axisTick: { show: false },
                 axisLabel: { color: MUTED, fontSize: 11, margin: 12, hideOverlap: true },
             },
             yAxis: yAxis,
             series: series.map(function (item) {
+                if (isBar) {
+                    return {
+                        name: item.label,
+                        type: 'bar',
+                        data: item.values,
+                        barMaxWidth: 28,
+                        barGap: '20%',
+                        itemStyle: { color: item.color, borderRadius: [4, 4, 0, 0] },
+                        emphasis: { focus: 'series' },
+                    };
+                }
+
                 return {
                     name: item.label,
                     type: 'line', // straight between days: a count has no in-between value

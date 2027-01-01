@@ -1,6 +1,6 @@
 {{--
-    HR Executive's dashboard — people and attendance, nothing of the RFQs
-    themselves (DashboardController::hrOverview()): the headline figures;
+    HR Executive's dashboard — people and attendance, and counts of the RFQs
+    but not the RFQs themselves (DashboardController::hrOverview()): the headline figures;
     today's attendance sheet, everyone who goes on it with their mark and the
     hours they work today; the alerts (hrNotifications()) and the way to their
     pages; each person's attendance over the period, by the approved sheets;
@@ -11,7 +11,10 @@
     The period filter scopes attendance over the period and who joined; today's
     sheet, the sheets and the team are as of now.
 
-    Expects: $period, $overview, $notifications.
+    Above it all, Marketing and workload: each marketing person's inquiries
+    on a day, and the pending RFQs and returns (counts only).
+
+    Expects: $period, $overview, $notifications, $marketing.
 --}}
 @extends('layouts.app')
 
@@ -69,6 +72,98 @@
     @endphp
 
     @include('admin.dashboard._header', ['subtitle' => 'People and attendance — today\'s sheet, what\'s waiting on your approval, and how attendance has gone.'])
+
+    {{-- Marketing and workload (DashboardController::hrMarketingAndWorkload()):
+         each marketing person's inquiries on a day, and the pending RFQs and
+         returns as of now — counts only. --}}
+    @php
+        $inquiryDay = \Carbon\CarbonImmutable::parse($marketing['day']);
+        $isInquiryToday = $marketing['day'] === $marketing['today'];
+        $workload = [
+            ['key' => 'pending-rfqs', 'label' => 'Pending RFQs', 'value' => $marketing['pendingRfqs'], 'caption' => 'Open now, across the workflow', 'icon' => 'bi-hourglass-split', 'tone' => 'warning'],
+            ['key' => 'pending-returns', 'label' => 'Pending returns', 'value' => $marketing['pendingReturns'], 'caption' => 'Sent back and waiting to be redone', 'icon' => 'bi-arrow-counterclockwise', 'tone' => 'danger'],
+        ];
+    @endphp
+    <div class="row g-3 mb-4" id="hr-marketing">
+        <div class="col-xl-8">
+            <div class="card h-100" data-marketing-inquiries>
+                <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+                    <span>
+                        <i class="bi bi-megaphone"></i> Marketing daily inquiries
+                        <span class="text-muted-soft small fw-normal">{{ $isInquiryToday ? 'Today · ' : '' }}{{ $inquiryDay->format('l, M d, Y') }}</span>
+                    </span>
+                    <span class="d-flex align-items-center gap-1">
+                        <a href="{{ request()->fullUrlWithQuery(['inquiry_day' => $inquiryDay->subDay()->toDateString()]) }}" class="btn btn-sm btn-outline-secondary" aria-label="The day before" title="The day before"><i class="bi bi-chevron-left"></i></a>
+                        @unless ($isInquiryToday)
+                            <a href="{{ request()->fullUrlWithQuery(['inquiry_day' => $inquiryDay->addDay()->toDateString()]) }}" class="btn btn-sm btn-outline-secondary" aria-label="The day after" title="The day after"><i class="bi bi-chevron-right"></i></a>
+                            <a href="{{ request()->fullUrlWithQuery(['inquiry_day' => null]) }}" class="btn btn-sm btn-outline-secondary">Today</a>
+                        @endunless
+                    </span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead>
+                            <tr>
+                                <th>Marketing person</th>
+                                <th class="text-end">Inquiries</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($marketing['inquiries'] as $row)
+                                <tr data-inquiries-of="{{ $row['user']->id }}">
+                                    <td>
+                                        @if ($canSeePeople)
+                                            <a href="{{ route('admin.users.show', $row['user']) }}" class="dash-person">
+                                                <x-avatar :user="$row['user']" class="dash-avatar" />
+                                                <span class="text-truncate">{{ $row['user']->name }}</span>
+                                            </a>
+                                        @else
+                                            <span class="dash-person">
+                                                <x-avatar :user="$row['user']" class="dash-avatar" />
+                                                <span class="text-truncate">{{ $row['user']->name }}</span>
+                                            </span>
+                                        @endif
+                                    </td>
+                                    <td class="text-end fs-5 fw-bold {{ $row['count'] === 0 ? 'text-muted-soft' : '' }}">{{ number_format($row['count']) }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="2" class="text-center text-muted-soft py-4">Nobody holds the Business Development role yet.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        <tfoot>
+                            <tr class="report-total">
+                                <th>Total</th>
+                                <th class="text-end fs-5" data-inquiries-total>{{ number_format($marketing['inquiriesTotal']) }}</th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <div class="card-footer small text-muted-soft d-flex justify-content-between flex-wrap gap-2">
+                    <span>Inquiries: the RFQs each person created that day.</span>
+                    @if (auth()->user()->canViewPerformanceReports())
+                        <a href="{{ route('admin.reports.marketing', ['from' => $marketing['day'], 'to' => $marketing['day']]) }}">Marketing report <i class="bi bi-arrow-right"></i></a>
+                    @endif
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-4">
+            <div class="d-flex flex-column gap-3 h-100">
+                @foreach ($workload as $tile)
+                    <div class="stat-card kpi-card flex-fill" data-workload="{{ $tile['key'] }}">
+                        <div class="kpi-card-head">
+                            <span class="stat-label">{{ $tile['label'] }}</span>
+                            <span class="stat-icon stat-icon-{{ $tile['tone'] }}"><i class="bi {{ $tile['icon'] }}"></i></span>
+                        </div>
+                        <div class="stat-value">{{ number_format($tile['value']) }}</div>
+                        <div class="stat-caption">{{ $tile['caption'] }}</div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
 
     @include('admin.dashboard._period_filter', ['period' => $period, 'note' => 'attendance over the period and who joined; today\'s sheet, the sheets and the team are as of now'])
 

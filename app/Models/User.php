@@ -480,6 +480,16 @@ class User extends Authenticatable
     }
 
     /**
+     * Whether this person sets each Business Development person's expected
+     * RFQs for a month (App\Models\BdExpectedRfq), on Reports → Marketing ·
+     * Productivity — Admin, to begin with.
+     */
+    public function canSetBdExpectedRfqs(): bool
+    {
+        return $this->can('reports.bd-expected-rfqs');
+    }
+
+    /**
      * Whether this person has "All RFQs" in their sidebar — the RFQ list
      * with no status or role asked for: every RFQ, whatever its status or
      * where it is. They open RFQs as anyone does (rfqs.view).

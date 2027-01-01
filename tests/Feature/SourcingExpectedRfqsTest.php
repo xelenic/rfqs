@@ -7,6 +7,7 @@ use App\Models\SourcingExpectedRfq;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -103,6 +104,68 @@ describe('on a Sourcing member\'s user page', function () {
         // Nobody else's page has it.
         test()->actingAs(userWithRole('Admin'))->get(route('admin.users.show', userWithRole('Data Entry')))->assertOk()
             ->assertDontSee('id="user-expected-rfqs"', false);
+    });
+});
+
+describe('on the Add/Edit user form', function () {
+    it('lets an Admin give someone new in Sourcing their expected RFQ count, for past days too', function () {
+        Notification::fake();
+        foreach (['users.create', 'users.edit'] as $permission) {
+            Role::findByName('Admin')->givePermissionTo(Permission::findOrCreate($permission));
+        }
+        $admin = userWithRole('Admin');
+        $add = fn (string $email, array $roles, string $expected) => test()->actingAs($admin)->from(route('admin.users.index'))
+            ->post(route('admin.users.store'), ['name' => 'New '.$email, 'email' => $email, 'roles' => $roles, 'sign_in' => 'email_link', 'expected_rfqs' => $expected]);
+
+        $add('kasun@company.lk', ['Sourcing'], '7')->assertSessionHasNoErrors();
+        $kasun = User::query()->where('email', 'kasun@company.lk')->sole();
+        expect(SourcingExpectedRfq::query()->sole()->only(['user_id', 'expected_rfqs', 'starts_on', 'set_by']))
+            ->toBe(['user_id' => $kasun->id, 'expected_rfqs' => 7, 'starts_on' => SourcingExpectedRfq::FROM_THE_START, 'set_by' => $admin->id]);
+
+        // Only someone in Sourcing has RFQs expected of them; None saves nothing.
+        $add('dilini@company.lk', ['Data Entry'], '7')->assertSessionHasNoErrors();
+        $add('amila@company.lk', ['Sourcing'], '')->assertSessionHasNoErrors();
+        $add('bad@company.lk', ['Sourcing'], '-2')->assertSessionHasErrorsIn('create', ['expected_rfqs']);
+        expect(SourcingExpectedRfq::query()->count())->toBe(1);
+
+        test()->actingAs($admin)->get(route('admin.users.index'))->assertOk()
+            ->assertSee('id="create-expected_rfqs"', false)
+            ->assertSee('data-shown-for-roles="sourcing"', false)
+            ->assertSee('data-expected-rfqs="7"', false);
+    });
+
+    it('changes it from today when edited, adds nothing when it\'s the same, and is only the Admin\'s to change', function () {
+        Permission::findOrCreate('users.edit');
+        Role::findByName('Admin')->givePermissionTo('users.edit');
+        $riley = expectedSourcingMember('Riley Chen');
+        SourcingExpectedRfq::put($riley->id, 8, SourcingExpectedRfq::FROM_THE_START, null);
+        $edit = fn (User $by, string $expected) => test()->actingAs($by)->from(route('admin.users.show', $riley))
+            ->put(route('admin.users.update', $riley), ['name' => 'Riley Chen', 'email' => $riley->email, 'roles' => ['Sourcing'], 'expected_rfqs' => $expected]);
+        $admin = userWithRole('Admin');
+
+        test()->actingAs($admin)->get(route('admin.users.show', $riley))->assertOk()
+            ->assertSee('data-expected-rfqs="8"', false)
+            ->assertSee('id="edit-expected_rfqs"', false);
+
+        // Saved as it was: no new version.
+        $edit($admin, '8')->assertSessionHasNoErrors();
+        expect(SourcingExpectedRfq::query()->count())->toBe(1);
+
+        $edit($admin, '10')->assertSessionHasNoErrors();
+        expect(SourcingExpectedRfq::query()->count())->toBe(2)
+            ->and(expectedOnSheet('Riley Chen', '2026-10-05'))->toBe('10')
+            ->and(expectedOnSheet('Riley Chen', '2026-10-02'))->toBe('8');
+
+        $edit($admin, '')->assertSessionHasNoErrors();
+        expect(expectedOnSheet('Riley Chen', '2026-10-05'))->toBe('—');
+
+        // HR Executive edits the rest of the form; the count isn't theirs to change.
+        Role::findByName('HR Executive')->givePermissionTo('users.edit');
+        $hr = userWithRole('HR Executive');
+        $edit($hr, '5')->assertSessionHasNoErrors();
+        expect(expectedOnSheet('Riley Chen', '2026-10-05'))->toBe('—');
+        test()->actingAs($hr)->get(route('admin.users.show', $riley))->assertOk()
+            ->assertDontSee('name="expected_rfqs"', false);
     });
 });
 

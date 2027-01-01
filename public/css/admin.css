@@ -8622,6 +8622,16 @@ tr.is-deactivated > td:not(:last-child) {
   font-size: 0.8em;
 }
 
+/* Reports → Marketing · Productivity: a person's expected RFQs box. */
+.productivity-input {
+    width: 7rem;
+}
+
+.productivity-input::placeholder {
+    color: var(--rfq-text-muted);
+    opacity: 0.55;
+}
+
 .report-person-link {
   color: inherit;
   text-decoration: none;

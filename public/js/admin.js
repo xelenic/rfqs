@@ -140,6 +140,29 @@ function rfqmsBoot() {
         });
     });
 
+    // Users → Add/Edit user: a field for some roles only — data-shown-for-roles,
+    // their slugs split by | (the expected RFQs, for Sourcing or Business
+    // Development) — shows while
+    // one of them is ticked.
+    function syncRoleFields(form) {
+        if (!form) return;
+
+        var ticked = Array.prototype.map.call(form.querySelectorAll('input[name="roles[]"]:checked'), function (box) {
+            return box.dataset.roleSlug;
+        });
+        form.querySelectorAll('[data-shown-for-roles]').forEach(function (field) {
+            var roles = field.dataset.shownForRoles.split('|');
+            field.classList.toggle('d-none', !ticked.some(function (slug) { return roles.indexOf(slug) !== -1; }));
+        });
+    }
+
+    Array.prototype.forEach.call(document.forms, function (form) {
+        if (!form.querySelector('[data-shown-for-roles]')) return;
+        form.querySelectorAll('input[name="roles[]"]').forEach(function (box) {
+            box.addEventListener('change', function () { syncRoleFields(form); });
+        });
+    });
+
     // The job categories' field: typing drops down the categories whose
     // name has what's typed (the JSON in .js-category-tag-options), those
     // starting with it first; picking one — click, or arrows and Enter —
@@ -412,6 +435,24 @@ function rfqmsBoot() {
             // Their job categories, as tags (shown for Sourcing and Data Entry).
             setCategoryTags(form.querySelector('.js-category-tag-picker'), (button.dataset.categories || '').split(',').filter(Boolean));
             syncJobCategoryTags(form);
+
+            // Their expected RFQs a working day (for Sourcing, with users.sourcing-setup).
+            var expected = form.querySelector('#edit-expected_rfqs');
+            if (expected) {
+                var count = button.dataset.expectedRfqs || '';
+                if (count !== '' && !expected.querySelector('option[value="' + count + '"]')) {
+                    expected.add(new Option(count, count));
+                }
+                expected.value = count;
+                expected.classList.remove('is-invalid');
+            }
+            // And Business Development's usual expected RFQs a month (with reports.bd-expected-rfqs).
+            var monthly = form.querySelector('#edit-bd_expected_rfqs');
+            if (monthly) {
+                monthly.value = button.dataset.bdExpectedRfqs || '';
+                monthly.classList.remove('is-invalid');
+            }
+            syncRoleFields(form);
         });
     });
 

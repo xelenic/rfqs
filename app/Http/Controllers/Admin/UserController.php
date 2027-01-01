@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\DayTimeline;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance;
+use App\Models\BdExpectedRfq;
+use App\Models\BdExpectedRfqVersion;
 use App\Models\JobCategory;
 use App\Models\Rfq;
 use App\Models\RfqComment;
@@ -16,6 +18,7 @@ use App\Models\SourcingExpectedRfq;
 use App\Models\User;
 use App\Models\WorkingSchedule;
 use App\Notifications\AccountCreated;
+use App\PerformanceReports;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,6 +40,12 @@ use Throwable;
 
 class UserController extends Controller implements HasMiddleware
 {
+    /**
+     * The months a Business Development person's page shows their expected
+     * RFQs against those they closed: this one and the five before it.
+     */
+    private const BD_PRODUCTIVITY_MONTHS = 6;
+
     /**
      * How many people the Users list shows a page.
      */
@@ -113,6 +122,10 @@ class UserController extends Controller implements HasMiddleware
             'descending' => $descending,
             'roles' => $this->assignableRoles($request->user()),
             'jobCategories' => JobCategory::query()->orderBy('name')->get(['id', 'name']),
+            // For the Edit user form's expected RFQs.
+            'expectedRfqs' => self::expectedRfqsNow($users->getCollection()),
+            // And Business Development's usual expected RFQs a month.
+            'bdExpectedRfqs' => BdExpectedRfqVersion::currentFor($users->getCollection()->pluck('id')->all()),
         ]);
     }
 
@@ -182,6 +195,13 @@ class UserController extends Controller implements HasMiddleware
             'expectedRfqVersions' => $user->hasRole('Sourcing')
                 ? SourcingExpectedRfq::query()->where('user_id', $user->id)->orderByDesc('starts_on')->get()
                 : collect(),
+            // Today's, for the Edit user form and the Expected RFQ count card.
+            'currentExpectedRfqs' => self::expectedRfqsNow([$user])[$user->id],
+            // A Business Development person's usual expected RFQs a month now,
+            // for the Edit user form and their Expected RFQs card, with their
+            // last months against it.
+            'currentBdExpectedRfqs' => BdExpectedRfqVersion::currentFor([$user->id])[$user->id],
+            'bdProductivity' => $this->bdProductivityOf($user),
         ]);
     }
 
@@ -210,6 +230,58 @@ class UserController extends Controller implements HasMiddleware
         return redirect()->route('admin.users.show', $user)->with('status', $expected === null
             ? "{$user->name} has no expected RFQ count now."
             : "{$user->name}'s expected RFQ count is {$expected} a working day.");
+    }
+
+    /**
+     * A Business Development person's usual expected RFQs a month
+     * (BdExpectedRfqVersion::setFor()), from their page — with
+     * reports.bd-expected-rfqs, since 2027-01-02 at the user's request. It
+     * counts from this month on, every month until it's changed; blank sets
+     * none from this month. A single month can still be given its own on
+     * Reports → Marketing · Productivity.
+     */
+    public function updateBdExpectedRfqs(Request $request, User $user): RedirectResponse
+    {
+        abort_unless($request->user()->canSetBdExpectedRfqs(), 403, 'Your role can\'t set Business Development\'s expected RFQs.');
+        abort_unless($user->hasRole('Business Development'), 422, 'Only someone in Business Development has RFQs expected of them a month.');
+
+        $validated = $request->validateWithBag('bd_expected_rfqs', [
+            'bd_expected_rfqs' => ['nullable', 'integer', 'min:0', 'max:'.BdExpectedRfq::MAX_EXPECTED],
+        ], [
+            'bd_expected_rfqs.*' => 'Give the expected RFQs a month as a whole number from 0 to '.number_format(BdExpectedRfq::MAX_EXPECTED).'.',
+        ]);
+
+        $expected = isset($validated['bd_expected_rfqs']) ? (int) $validated['bd_expected_rfqs'] : null;
+        BdExpectedRfqVersion::setFor($user->id, $expected, $request->user()->id);
+
+        return redirect()->route('admin.users.show', $user)->with('status', $expected === null
+            ? "{$user->name} has no expected RFQs a month from this month on."
+            : "{$user->name} is expected to close {$expected} RFQs a month, from this month on.");
+    }
+
+    /**
+     * A Business Development person's last months
+     * (PerformanceReports::marketingProductivity()): each month's expected
+     * RFQs against those they closed, and whether the month had a count of
+     * its own (BdExpectedRfq) — oldest first; null for anyone else.
+     *
+     * @return array<string, array{expected: ?int, closed: int, achieved: ?float, left: ?int, monthOnly: bool}>|null
+     */
+    private function bdProductivityOf(User $user): ?array
+    {
+        if (! $user->hasRole('Business Development')) {
+            return null;
+        }
+
+        $thisMonth = CarbonImmutable::now(Setting::timezone())->startOfMonth();
+        $months = array_map(fn (int $back) => $thisMonth->subMonthsNoOverflow($back)->format('Y-m'), range(self::BD_PRODUCTIVITY_MONTHS - 1, 0));
+        $figures = (new PerformanceReports)->marketingProductivity(collect([$user]), $months)[$user->id];
+        $monthOnly = BdExpectedRfq::lookup([$user->id], $months)[$user->id] ?? [];
+
+        return array_map(
+            fn (string $month) => $figures[$month] + ['monthOnly' => array_key_exists($month, $monthOnly)],
+            array_combine($months, $months),
+        );
     }
 
     /**
@@ -554,6 +626,8 @@ class UserController extends Controller implements HasMiddleware
             'employee_number' => $this->employeeNumberRules(),
             'joined_on' => ['nullable', 'date_format:Y-m-d'],
             'permanent_on' => $this->permanentOnRules($request),
+            'expected_rfqs' => $this->expectedRfqsRules($request),
+            'bd_expected_rfqs' => $this->bdExpectedRfqsRules($request),
             'sign_in' => ['nullable', Rule::in($setsPasswords ? ['email_link', 'password'] : ['email_link'])],
             'password' => ['exclude_unless:sign_in,password', 'required', 'string', 'min:8', 'confirmed'],
             'roles' => ['array'],
@@ -563,6 +637,8 @@ class UserController extends Controller implements HasMiddleware
         ], [
             ...self::EMPLOYEE_NUMBER_MESSAGES,
             'permanent_on.after_or_equal' => 'They can\'t be made permanent before the day they joined.',
+            'expected_rfqs.*' => 'Pick the expected RFQ count from the list.',
+            'bd_expected_rfqs.*' => 'Give the expected RFQs a month as a whole number from 0 to '.number_format(BdExpectedRfq::MAX_EXPECTED).'.',
             'sign_in.in' => 'Your role can\'t set a password for someone — email them a link instead.',
             'roles.*.in' => 'Pick from the roles listed.',
             'job_categories.*.exists' => 'Pick from the job categories listed.',
@@ -587,6 +663,8 @@ class UserController extends Controller implements HasMiddleware
 
         $user->syncRoles($this->rolesNamed($validated['roles'] ?? []));
         $this->syncJobCategories($user, $validated['job_categories'] ?? []);
+        $this->saveExpectedRfqs($request, $user, $validated);
+        $this->saveBdExpectedRfqs($request, $user, $validated);
 
         if ($setsPassword) {
             return redirect()->route('admin.users.index')->with('status', 'User created — they can sign in with the password you set.');
@@ -721,6 +799,8 @@ class UserController extends Controller implements HasMiddleware
             'employee_number' => $this->employeeNumberRules($user),
             'joined_on' => ['nullable', 'date_format:Y-m-d'],
             'permanent_on' => $this->permanentOnRules($request),
+            'expected_rfqs' => $this->expectedRfqsRules($request),
+            'bd_expected_rfqs' => $this->bdExpectedRfqsRules($request),
             'password' => $request->user()->can('users.set-password') ? ['nullable', 'string', 'min:8', 'confirmed'] : ['prohibited'],
             'roles' => ['array'],
             'roles.*' => ['string', Rule::in($this->assignableRoles($request->user())->pluck('name'))],
@@ -729,6 +809,8 @@ class UserController extends Controller implements HasMiddleware
         ], [
             ...self::EMPLOYEE_NUMBER_MESSAGES,
             'permanent_on.after_or_equal' => 'They can\'t be made permanent before the day they joined.',
+            'expected_rfqs.*' => 'Pick the expected RFQ count from the list.',
+            'bd_expected_rfqs.*' => 'Give the expected RFQs a month as a whole number from 0 to '.number_format(BdExpectedRfq::MAX_EXPECTED).'.',
             'password.prohibited' => 'Your role can\'t set someone\'s password — send them a link instead.',
             'roles.*.in' => 'Pick from the roles listed.',
             'job_categories.*.exists' => 'Pick from the job categories listed.',
@@ -764,8 +846,92 @@ class UserController extends Controller implements HasMiddleware
         $user->save();
         $user->syncRoles($this->rolesNamed($validated['roles'] ?? []));
         $this->syncJobCategories($user, $validated['job_categories'] ?? []);
+        $this->saveExpectedRfqs($request, $user, $validated);
+        $this->saveBdExpectedRfqs($request, $user, $validated);
 
         return $this->backFrom($request, $user)->with('status', 'User updated successfully.');
+    }
+
+    /**
+     * The rules for a Sourcing member's expected RFQs a working day on the
+     * Add/Edit user form — blank for none; only with users.sourcing-setup,
+     * anyone else's form leaves it out.
+     *
+     * @return array<int, string>
+     */
+    private function expectedRfqsRules(Request $request): array
+    {
+        return $request->user()->can('users.sourcing-setup')
+            ? ['nullable', 'integer', 'min:0', 'max:'.SourcingDayFigure::MAX_FIGURE]
+            : ['exclude'];
+    }
+
+    /**
+     * Saves the expected RFQs given on the Add/Edit user form, as the
+     * Expected RFQ count card does (updateExpectedRfqs(),
+     * SourcingExpectedRfq::setFor()) — for someone in Sourcing, and only when
+     * it changed, so saving the form as it was adds no new version.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function saveExpectedRfqs(Request $request, User $user, array $validated): void
+    {
+        if (! array_key_exists('expected_rfqs', $validated) || ! $user->refresh()->hasRole('Sourcing')) {
+            return;
+        }
+
+        $expected = $validated['expected_rfqs'] === null ? null : (int) $validated['expected_rfqs'];
+
+        if ($expected !== self::expectedRfqsNow(collect([$user]))[$user->id]) {
+            SourcingExpectedRfq::setFor($user->id, $expected, $request->user()->id);
+        }
+    }
+
+    /**
+     * The rules for a Business Development person's usual expected RFQs a
+     * month on the Add/Edit user form: with reports.bd-expected-rfqs only.
+     *
+     * @return array<int, string>
+     */
+    private function bdExpectedRfqsRules(Request $request): array
+    {
+        return $request->user()->canSetBdExpectedRfqs()
+            ? ['nullable', 'integer', 'min:0', 'max:'.BdExpectedRfq::MAX_EXPECTED]
+            : ['exclude'];
+    }
+
+    /**
+     * Saves the usual expected RFQs a month given on the Add/Edit user form,
+     * as the user page's card does (updateBdExpectedRfqs()) — for someone in
+     * Business Development; BdExpectedRfqVersion::setFor() writes nothing
+     * when it didn't change.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function saveBdExpectedRfqs(Request $request, User $user, array $validated): void
+    {
+        if (! array_key_exists('bd_expected_rfqs', $validated) || ! $user->refresh()->hasRole('Business Development')) {
+            return;
+        }
+
+        $expected = $validated['bd_expected_rfqs'] === null ? null : (int) $validated['bd_expected_rfqs'];
+        BdExpectedRfqVersion::setFor($user->id, $expected, $request->user()->id);
+    }
+
+    /**
+     * Each of $users' expected RFQs a working day today (SourcingExpectedRfq),
+     * null where there's none — for the Edit user form.
+     *
+     * @param  iterable<int, User>  $users
+     * @return array<int, ?int>
+     */
+    private static function expectedRfqsNow(iterable $users): array
+    {
+        $users = collect($users);
+        $expectedOn = SourcingExpectedRfq::lookup($users->pluck('id')->all());
+        $today = Setting::today();
+
+        return $users->mapWithKeys(fn (User $user) => [$user->id => $expectedOn($user->id, $today)])->all();
     }
 
     /**

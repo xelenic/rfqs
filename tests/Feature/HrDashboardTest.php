@@ -163,3 +163,46 @@ it('keeps Admin on their own dashboard', function () {
 
     test()->actingAs($admin)->get(route('admin.dashboard'))->assertOk()->assertViewIs('admin.dashboard.admin');
 });
+
+it('shows each marketing person\'s inquiries a day, and the pending RFQs and returns', function () {
+    $ayesha = tap(userWithRole('Business Development'))->update(['name' => 'Ayesha Silva']);
+    tap(userWithRole('Business Development'))->update(['name' => 'Bimal Fernando']);
+    $created = fn (?User $by, string $at, string $status = 'Pending') => Rfq::factory()->create([
+        'created_by' => $by?->id,
+        'created_at' => CarbonImmutable::parse($at, Setting::DEFAULT_TIMEZONE)->utc(),
+        'status' => $status,
+    ]);
+
+    // Today: two of Ayesha's, one closed since; yesterday, one. An Admin's isn't a marketing person's.
+    $created($ayesha, '2026-10-07 08:00');
+    $created($ayesha, '2026-10-07 09:30', 'Completed');
+    $created($ayesha, '2026-10-06 16:00', Rfq::ON_HOLD);
+    $created(userWithRole('Admin'), '2026-10-07 09:00');
+
+    // One sent back to Sourcing by Senior Operations' review, waiting there.
+    $riley = userWithRole('Sourcing');
+    $rejected = splitAmong($created(null, '2026-10-05 09:00'), [1 => $riley]);
+    $rejected->refresh()->completeSourcingPart(1);
+    $rejected->refresh()->completeDataEntryPart(1, userWithRole('Data Entry'));
+    $rejected->refresh()->finalizePart(1);
+    $rejected->refresh()->rejectPartToStage(1, 'sourcing', 'Wrong supplier', userWithRole('HBDs Operations'), 'senior_ops_review');
+
+    $hr = hrPerson();
+    $marketing = fn (array $query = []) => test()->actingAs($hr)->get(route('admin.dashboard', $query))->assertOk()->viewData('marketing');
+    $byName = fn (array $figures) => $figures['inquiries']->mapWithKeys(fn (array $row) => [$row['user']->name => $row['count']])->all();
+
+    $today = $marketing();
+    expect($today['day'])->toBe('2026-10-07')
+        ->and($byName($today))->toBe(['Ayesha Silva' => 2, 'Bimal Fernando' => 0])
+        ->and($today['inquiriesTotal'])->toBe(2)
+        // Pending: Ayesha's open one, the Admin's and the one sent back; not the closed or the held one.
+        ->and($today['pendingRfqs'])->toBe(3)
+        ->and($today['pendingReturns'])->toBe(1);
+
+    // Another day; a day to come is today.
+    expect($byName($marketing(['inquiry_day' => '2026-10-06'])))->toBe(['Ayesha Silva' => 1, 'Bimal Fernando' => 0])
+        ->and($marketing(['inquiry_day' => '2026-10-20'])['day'])->toBe('2026-10-07');
+
+    test()->actingAs($hr)->get(route('admin.dashboard'))
+        ->assertSeeInOrder(['Marketing daily inquiries', 'Ayesha Silva', 'Bimal Fernando', 'Pending RFQs', 'Pending returns']);
+});

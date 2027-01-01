@@ -171,7 +171,7 @@ it('lists each feature the migrations make, with the same roles, in App\Permissi
     // A later one can give a feature to more roles.
     $features = array_merge_recursive(...array_map(
         fn (string $migration) => (new ReflectionClassConstant(require database_path("migrations/{$migration}.php"), 'FEATURES'))->getValue(),
-        ['2026_11_23_213920_add_feature_permissions', '2026_12_08_025943_add_gm_rejections_report_permission', '2026_12_08_033051_give_hr_executive_gm_rejections_report', '2026_12_16_234028_add_gm_operations_idle_report_permission', '2026_12_21_144800_add_documents_permission', '2026_12_24_063936_add_evaluation_figures_permission', '2026_12_29_131321_add_rfq_requests_permissions'],
+        ['2026_11_23_213920_add_feature_permissions', '2026_12_08_025943_add_gm_rejections_report_permission', '2026_12_08_033051_give_hr_executive_gm_rejections_report', '2026_12_16_234028_add_gm_operations_idle_report_permission', '2026_12_21_144800_add_documents_permission', '2026_12_24_063936_add_evaluation_figures_permission', '2026_12_29_131321_add_rfq_requests_permissions', '2027_01_01_202448_add_bd_expected_rfqs_permission'],
     ));
     // 2026_12_01_080742_give_gms_operations_all_rfqs_list, which has no list of its own.
     $features['rfqs.list-all'][] = 'gms-operations';

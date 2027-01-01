@@ -14,6 +14,7 @@
         'admin.reports.sourcing-kpi' => ['Sourcing · KPI', 'bi-speedometer2'],
         'admin.reports.procurement-evaluation' => ['Sourcing · Evaluation', 'bi-clipboard-check'],
         'admin.reports.marketing' => ['Marketing', 'bi-megaphone'],
+        'admin.reports.marketing-productivity' => ['Marketing · Productivity', 'bi-graph-up-arrow'],
         'admin.reports.rfq-tracking' => ['RFQ Tracking Sheet', 'bi-table'],
     ] : [];
 

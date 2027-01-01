@@ -110,6 +110,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::put('reports/procurement-evaluation', [PerformanceReportController::class, 'updateProcurementEvaluation'])->name('reports.procurement-evaluation.update');
     Route::put('reports/procurement-evaluation/number', [PerformanceReportController::class, 'updateProcurementEvaluationNumber'])->name('reports.procurement-evaluation.number');
     Route::get('reports/marketing', [PerformanceReportController::class, 'marketing'])->name('reports.marketing');
+    Route::get('reports/marketing-productivity', [PerformanceReportController::class, 'marketingProductivity'])->name('reports.marketing-productivity');
+    Route::put('reports/marketing-productivity', [PerformanceReportController::class, 'updateMarketingProductivity'])->name('reports.marketing-productivity.update');
     Route::get('reports/gm-rejections', [PerformanceReportController::class, 'gmRejections'])->name('reports.gm-rejections');
     Route::get('reports/gm-operations-idle', [PerformanceReportController::class, 'gmOperationsIdle'])->name('reports.gm-operations-idle');
     Route::get('reports/gm-operations-idle/breakdown', [PerformanceReportController::class, 'gmOperationsIdleBreakdown'])->name('reports.gm-operations-idle.breakdown');
@@ -158,6 +160,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', EnsureAccountIsActiv
     Route::post('users/{user}/password-link', [UserController::class, 'sendPasswordLink'])->middleware('throttle:10,1')->name('users.password-link');
     Route::patch('users/{user}/default-data-entry', [UserController::class, 'updateDefaultDataEntry'])->name('users.default-data-entry');
     Route::patch('users/{user}/expected-rfqs', [UserController::class, 'updateExpectedRfqs'])->name('users.expected-rfqs');
+    Route::patch('users/{user}/bd-expected-rfqs', [UserController::class, 'updateBdExpectedRfqs'])->name('users.bd-expected-rfqs');
     Route::patch('users/{user}/deactivate', [UserController::class, 'deactivate'])->name('users.deactivate');
     Route::patch('users/{user}/activate', [UserController::class, 'activate'])->name('users.activate');
     // An Admin signing in as someone else, and back — see App\Impersonation.

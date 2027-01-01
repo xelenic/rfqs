@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\BdExpectedRfq;
+use App\Models\BdExpectedRfqVersion;
 use App\Models\ProcurementEvaluation;
 use App\Models\Rfq;
 use App\Models\Role;
@@ -650,6 +652,111 @@ class PerformanceReportController extends Controller
             'sort' => $sort,
             'descending' => $descending,
         ]);
+    }
+
+    /**
+     * The most months ahead Business Development's expected RFQs can be set.
+     */
+    private const PRODUCTIVITY_MONTHS_AHEAD = 12;
+
+    /**
+     * Marketing · Productivity (App\PerformanceReports::marketingProductivity()):
+     * for a month — this one by default, or up to a year ahead — each
+     * Business Development person's expected RFQs against the RFQs they
+     * closed in it. Since 2027-01-02, at the user's request. The expected
+     * count is the person's usual one (BdExpectedRfqVersion, from their user
+     * page) unless the month was given its own here (BdExpectedRfq,
+     * updateMarketingProductivity(), with reports.bd-expected-rfqs). Someone
+     * deactivated with neither a count nor an RFQ closed is left out.
+     */
+    public function marketingProductivity(Request $request): View
+    {
+        $this->authorizeReports($request);
+
+        [$month, $thisMonth, $latest] = $this->productivityMonth((string) $request->query('month'));
+        $people = PerformanceReports::people('Business Development');
+        $ids = $people->pluck('id')->all();
+        $figures = (new PerformanceReports)->marketingProductivity($people, [$month]);
+        $monthOnly = BdExpectedRfq::lookup($ids, [$month]);
+        $usual = BdExpectedRfqVersion::lookup($ids, [$month]);
+
+        $rows = $people
+            ->map(fn (User $person): array => [
+                'user' => $person,
+                'monthOnly' => $monthOnly[$person->id][$month] ?? null,
+                'usual' => $usual[$person->id][$month] ?? null,
+            ] + $figures[$person->id][$month])
+            ->reject(fn (array $row) => $row['user']->isDeactivated() && $row['expected'] === null && $row['closed'] === 0)
+            ->values();
+
+        return view('admin.reports.performance.marketing_productivity', [
+            'rows' => $rows,
+            'total' => PerformanceReports::productivityTotal($rows->all()),
+            'month' => $month,
+            'thisMonth' => $thisMonth,
+            'latest' => $latest,
+            'canSet' => $request->user()->canSetBdExpectedRfqs(),
+        ]);
+    }
+
+    /**
+     * Gives Business Development people a count for one month alone
+     * (BdExpectedRfq) from Marketing · Productivity — with
+     * reports.bd-expected-rfqs. A blank, or the person's usual count, takes
+     * the month's own away, so the usual count (BdExpectedRfqVersion) counts
+     * again; only people in Business Development are saved, and a count that
+     * didn't change isn't written again.
+     */
+    public function updateMarketingProductivity(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->canSetBdExpectedRfqs(), 403, 'Your role can\'t set Business Development\'s expected RFQs.');
+
+        [, , $latest] = $this->productivityMonth('');
+
+        $validated = $request->validateWithBag('productivity', [
+            'month' => ['required', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/', function (string $attribute, mixed $value, Closure $fail) use ($latest): void {
+                if ($value > $latest) {
+                    $fail('Pick a month no more than a year ahead.');
+                }
+            }],
+            'expected' => ['array'],
+            'expected.*' => ['nullable', 'integer', 'min:0', 'max:'.BdExpectedRfq::MAX_EXPECTED],
+        ], [
+            'month.regex' => 'Pick a month.',
+            'expected.*.integer' => 'Give a whole number.',
+            'expected.*.min' => 'Give 0 or more.',
+            'expected.*.max' => 'Give no more than '.number_format(BdExpectedRfq::MAX_EXPECTED).'.',
+        ]);
+
+        $month = $validated['month'];
+        $given = $validated['expected'] ?? [];
+        $people = PerformanceReports::people('Business Development')->filter(fn (User $person) => array_key_exists($person->id, $given));
+        $usual = BdExpectedRfqVersion::lookup($people->pluck('id')->all(), [$month]);
+
+        foreach ($people as $person) {
+            $count = $given[$person->id] === null ? null : (int) $given[$person->id];
+            BdExpectedRfq::put($person->id, $month, $count === $usual[$person->id][$month] ? null : $count, $request->user()->id);
+        }
+
+        return redirect()
+            ->route('admin.reports.marketing-productivity', ['month' => $month])
+            ->with('status', 'Expected RFQs for '.CarbonImmutable::parse($month.'-01')->format('F Y').' saved.');
+    }
+
+    /**
+     * The month Marketing · Productivity shows: $asked ("Y-m") when it's no
+     * more than PRODUCTIVITY_MONTHS_AHEAD from now, else this month — with
+     * this month and the latest that can be picked.
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function productivityMonth(string $asked): array
+    {
+        $now = CarbonImmutable::now(Setting::timezone());
+        $thisMonth = $now->format('Y-m');
+        $latest = $now->startOfMonth()->addMonthsNoOverflow(self::PRODUCTIVITY_MONTHS_AHEAD)->format('Y-m');
+
+        return [preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $asked) && $asked <= $latest ? $asked : $thisMonth, $thisMonth, $latest];
     }
 
     /**

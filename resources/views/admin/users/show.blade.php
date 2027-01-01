@@ -168,6 +168,8 @@
                             data-employee-number="{{ $user->employee_number }}"
                             data-joined-on="{{ $user->joined_on?->toDateString() }}"
                             data-permanent-on="{{ $user->permanent_on?->toDateString() }}"
+                            data-expected-rfqs="{{ $currentExpectedRfqs }}"
+                            data-bd-expected-rfqs="{{ $currentBdExpectedRfqs }}"
                             data-roles="{{ $user->roles->pluck('name')->join(',') }}"
                             data-categories="{{ $user->jobCategories->pluck('id')->join(',') }}">
                         <i class="bi bi-pencil"></i> Edit
@@ -344,7 +346,7 @@
                      its dropdown's, on any day nobody set one for
                      (SourcingExpectedRfq). Set with users.sourcing-setup. --}}
                 @php
-                    $currentExpected = $expectedRfqVersions->first(fn ($version) => $version->starts_on <= \App\Models\Setting::today())?->expected_rfqs;
+                    $currentExpected = $currentExpectedRfqs;
                 @endphp
                 <div class="card mb-4" id="user-expected-rfqs">
                     <div class="card-header d-flex align-items-center gap-2">
@@ -378,6 +380,71 @@
                         @else
                             <p class="mb-0 fw-semibold" data-expected-now>{{ $currentExpected === null ? 'None' : $currentExpected.' a working day' }}</p>
                         @endif
+                    </div>
+                </div>
+            @endif
+
+            {{-- A Business Development person's usual expected RFQs a month
+                 (BdExpectedRfqVersion) — from this month on, every month until
+                 it's changed — set with reports.bd-expected-rfqs; and their
+                 last months against it (UserController::bdProductivityOf()). --}}
+            @if ($bdProductivity !== null)
+                @php
+                    $monthlyShown = old('bd_expected_rfqs', $currentBdExpectedRfqs);
+                    $bdMonthName = fn (string $month) => \Carbon\CarbonImmutable::parse($month.'-01')->format('M Y');
+                @endphp
+                <div class="card mb-4" id="user-bd-expected-rfqs">
+                    <div class="card-header d-flex align-items-center gap-2">
+                        <i class="bi bi-bullseye"></i> Expected RFQs a month
+                    </div>
+                    <div class="card-body">
+                        <p class="small text-muted-soft">
+                            How many RFQs {{ $user->name }} is expected to close a month. It counts from this month on, every month, until it's changed; earlier months keep theirs. A single month can be given a count of its own on Reports → Marketing · Productivity.
+                        </p>
+                        @if (auth()->user()->canSetBdExpectedRfqs())
+                            <form method="POST" action="{{ route('admin.users.bd-expected-rfqs', $user) }}" class="d-flex flex-wrap align-items-start gap-2 mb-3">
+                                @csrf
+                                @method('PATCH')
+                                <div style="width: 180px;">
+                                    <input type="number" name="bd_expected_rfqs" value="{{ $monthlyShown }}" min="0" max="{{ \App\Models\BdExpectedRfq::MAX_EXPECTED }}" step="1" inputmode="numeric"
+                                           class="form-control @error('bd_expected_rfqs', 'bd_expected_rfqs') is-invalid @enderror" placeholder="None" aria-label="Expected RFQs a month">
+                                    @error('bd_expected_rfqs', 'bd_expected_rfqs')
+                                        <div class="invalid-feedback">{{ $message }}</div>
+                                    @enderror
+                                </div>
+                                <button type="submit" class="btn btn-primary"><i class="bi bi-check2"></i> Save</button>
+                            </form>
+                        @else
+                            <p class="fw-semibold mb-3" data-bd-expected-now>{{ $currentBdExpectedRfqs === null ? 'None' : number_format($currentBdExpectedRfqs).' a month' }}</p>
+                        @endif
+
+                        <div class="table-responsive">
+                            <table class="table table-sm mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Month</th>
+                                        <th class="text-end">Expected</th>
+                                        <th class="text-end">Closed</th>
+                                        <th class="text-end">Achieved</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (array_reverse($bdProductivity, true) as $month => $figures)
+                                        <tr>
+                                            <td>{{ $bdMonthName($month) }}</td>
+                                            <td class="text-end">
+                                                {{ $figures['expected'] === null ? 'Not set' : number_format($figures['expected']) }}
+                                                @if ($figures['monthOnly'])
+                                                    <span class="badge badge-soft-secondary ms-1">This month only</span>
+                                                @endif
+                                            </td>
+                                            <td class="text-end">{{ number_format($figures['closed']) }}</td>
+                                            <td class="text-end">{{ $figures['achieved'] === null ? '—' : number_format($figures['achieved'], 2).'%' }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             @endif

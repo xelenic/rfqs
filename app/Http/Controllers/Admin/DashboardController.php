@@ -100,6 +100,23 @@ class DashboardController extends Controller
     public const LATEST_REQUEST_DAYS = 7;
 
     /**
+     * The Rfq::queueCounts() of work sent back and still waiting — each
+     * role's Returns and Rejected pages — that HR Executive's dashboard adds
+     * up as its pending returns.
+     */
+    private const SENT_BACK_QUEUES = [
+        'bd_returns', 'bd_rejected', 'ops_returns', 'ops_rejected', 'sourcing_returns', 'sourcing_rejected',
+        'data_entry_returns', 'data_entry_rejected', 'head_of_bd_returns', 'head_of_bd_rejected',
+        'gm_assistant_returns', 'gm_assistant_rejected', 'gm_rejected',
+    ];
+
+    /**
+     * The months a Business Development person's Productivity card charts:
+     * this one and the five before it.
+     */
+    private const PRODUCTIVITY_MONTHS = 6;
+
+    /**
      * Display the admin dashboard.
      */
     public function index(Request $request): View
@@ -138,6 +155,7 @@ class DashboardController extends Controller
                 'notifications' => $this->notifications($request),
                 // The RFQs they've sent HBDs Operations (their RFQ Submission Summary).
                 'submissions' => Rfq::receivedFigures($createdBy),
+                'productivity' => $this->businessDevelopmentProductivity($user),
             ]);
         }
 
@@ -226,6 +244,7 @@ class DashboardController extends Controller
                 'period' => $period,
                 'overview' => $overview,
                 'notifications' => $this->hrNotifications($overview),
+                'marketing' => $this->hrMarketingAndWorkload($request),
             ]);
         }
 
@@ -940,6 +959,27 @@ class DashboardController extends Controller
     }
 
     /**
+     * A Business Development person's productivity (PerformanceReports::
+     * marketingProductivity()) — their expected RFQs against the RFQs they
+     * closed — for this month and the ones before it (PRODUCTIVITY_MONTHS in
+     * all), oldest first, for their dashboard's Productivity card. Since
+     * 2027-01-02, at the user's request.
+     *
+     * @return array{thisMonth: array{expected: ?int, closed: int, achieved: ?float, left: ?int}, months: array<string, array{expected: ?int, closed: int, achieved: ?float, left: ?int}>}
+     */
+    private function businessDevelopmentProductivity(User $user): array
+    {
+        $thisMonth = CarbonImmutable::now(Setting::timezone())->startOfMonth();
+        $months = array_map(
+            fn (int $back) => $thisMonth->subMonthsNoOverflow($back)->format('Y-m'),
+            range(self::PRODUCTIVITY_MONTHS - 1, 0),
+        );
+        $figures = (new PerformanceReports)->marketingProductivity(collect([$user]), $months)[$user->id];
+
+        return ['thisMonth' => $figures[$thisMonth->format('Y-m')], 'months' => $figures];
+    }
+
+    /**
      * What Business Development's dashboard shows: how big each queue is,
      * where the pending RFQs currently sit in the workflow, and a summary of
      * $period (summaryPeriod()) — how many RFQs were created, approved by
@@ -1409,6 +1449,40 @@ class DashboardController extends Controller
                 ];
             })->all(),
             'latest' => $sentBy(null)->take(6),
+        ];
+    }
+
+    /**
+     * HR Executive's Marketing and workload card — since 2027-01-02, at the
+     * user's request: each Business Development person's inquiries on a day
+     * (?inquiry_day=, today by default, never later) — the RFQs they created
+     * that day, counted as the Marketing report counts them
+     * (PerformanceReports::marketing()) — with the total; and, as of now, the
+     * pending RFQs (status Pending, as Admin's Open RFQs) and the pending
+     * returns: everything sent back and still waiting, on every role's
+     * Returns and Rejected pages (SENT_BACK_QUEUES of Rfq::queueCounts()).
+     * Counts only: HR Executive can't open the RFQs themselves.
+     *
+     * @return array{day: string, today: string, inquiries: Collection<int, array{user: User, count: int}>, inquiriesTotal: int, pendingRfqs: int, pendingReturns: int}
+     */
+    private function hrMarketingAndWorkload(Request $request): array
+    {
+        $today = Setting::today();
+        $asked = $request->query('inquiry_day');
+        $day = is_string($asked) && CarbonImmutable::canBeCreatedFromFormat($asked, 'Y-m-d')
+            ? min(CarbonImmutable::createFromFormat('Y-m-d', $asked)->toDateString(), $today)
+            : $today;
+
+        $report = (new PerformanceReports)->marketing(PerformanceReports::people('Business Development'), $day, $day);
+        $queues = Rfq::queueCounts();
+
+        return [
+            'day' => $day,
+            'today' => $today,
+            'inquiries' => $report['rows']->map(fn (array $row): array => ['user' => $row['user'], 'count' => $row['total']])->values(),
+            'inquiriesTotal' => $report['total']['total'],
+            'pendingRfqs' => Rfq::query()->where('status', 'Pending')->count(),
+            'pendingReturns' => array_sum(array_intersect_key($queues, array_flip(self::SENT_BACK_QUEUES))),
         ];
     }
 
